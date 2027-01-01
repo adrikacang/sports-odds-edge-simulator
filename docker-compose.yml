@@ -1,0 +1,86 @@
+# Semua layanan simulasi. Port hanya dibuka di 127.0.0.1 (tidak bisa diakses dari jaringan).
+#   docker compose up -d --build                  tanpa LLM (berita liga non-FPL dilewati)
+#   docker compose --profile llm up -d --build    ditambah Ollama
+# Wajib: salin .env.example menjadi .env lalu isi POSTGRES_PASSWORD (huruf dan angka saja).
+name: edge-sim
+
+x-app: &app
+  build: .
+  image: edge-sim:local
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql+psycopg://edge:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}@db:5432/edge
+    EDGE_SIM_ALLOWED_HOSTS: 127.0.0.1,localhost,web,odds,decision,news
+    OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://ollama:11434}
+    TZ: Asia/Jakarta
+  volumes:
+    - ./config.yaml:/app/config.yaml:ro
+    - ./data:/app/data
+    - ./reports:/app/reports
+    - ./logs:/app/logs
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: edge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
+      POSTGRES_DB: edge
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edge -d edge"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  web:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+
+  odds:
+    <<: *app
+    command: ["uvicorn", "edge_sim.odds.service:app", "--host", "0.0.0.0", "--port", "8001"]
+    ports: ["127.0.0.1:8001:8001"]
+
+  decision:
+    <<: *app
+    command: ["uvicorn", "edge_sim.decision.api:app", "--host", "0.0.0.0", "--port", "8002"]
+    ports: ["127.0.0.1:8002:8002"]
+
+  news:
+    <<: *app
+    command: ["uvicorn", "edge_sim.news.api:app", "--host", "0.0.0.0", "--port", "8003"]
+    ports: ["127.0.0.1:8003:8003"]
+    extra_hosts: ["host.docker.internal:host-gateway"]  # untuk Ollama yang terpasang di PC
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.7.9
+    ports: ["127.0.0.1:5678:5678"]
+    environment:
+      GENERIC_TIMEZONE: Asia/Jakarta
+      TZ: Asia/Jakarta
+      N8N_DIAGNOSTICS_ENABLED: "false"
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/workflows:ro
+    depends_on: [odds, decision, news]
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama
+    profiles: [llm]
+    ports: ["127.0.0.1:11434:11434"]
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  n8n_data:
+  ollama_data:

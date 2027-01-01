@@ -51,7 +51,8 @@ def main() -> None:
             ]
             service.history.save(LeagueData(league=key, updated_at=now, matches=matches))
         for match in dataset.matches:
-            if now < match.kickoff <= now + timedelta(days=2):
+            # Liga Indonesia sengaja tanpa odds, agar lembar "Isi Odds" terlihat seperti pemakaian asli.
+            if match.league != "ISL-SIM" and now < match.kickoff <= now + timedelta(days=2):
                 quote = next(q for q in dataset.quotes[match.match_id] if q.kind == "decision")
                 service.set_odds(match.match_id, quote.home, quote.draw, quote.away)
                 service.ledger.add_news(s for s in dataset.signals.get(match.match_id, []) if s.as_of <= now)

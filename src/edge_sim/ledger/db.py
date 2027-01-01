@@ -142,10 +142,11 @@ class Ledger:
     def __init__(self, url: str):
         options = {"connect_args": {"check_same_thread": False, "timeout": 30}} if url.startswith("sqlite") else {}
         self.engine = create_engine(url, **options)
-        Base.metadata.create_all(self.engine)
         self._session = sessionmaker(self.engine, expire_on_commit=False)
         self.lock = threading.RLock()  # satu penulis pada satu waktu (server web multi-thread)
         self._held = threading.local()
+        with self._process_lock():  # beberapa layanan bisa menyala bersamaan
+            Base.metadata.create_all(self.engine)
 
     def session(self) -> Session:
         return self._session()

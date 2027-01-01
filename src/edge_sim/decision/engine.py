@@ -125,11 +125,13 @@ class DecisionEngine:
 
         full = kelly_fraction(best.p_model, best.odds)
         used = stake_fraction(best.p_model, best.odds, self.risk.kelly_fraction, self.risk.max_stake_pct)
+        scaled = full * self.risk.kelly_fraction
+        limit = _pct(self.risk.max_stake_pct, 0)
+        cap = f", dipangkas ke maksimum {limit}" if scaled > self.risk.max_stake_pct + 1e-12 else f" (maksimum {limit})"
         notes = [
             f"edge {_pct(best.edge)} (minimum {_pct(self.risk.min_edge)})",
             f"confidence {best.confidence:.2f}",
-            f"Kelly penuh {_pct(full)} x {self.risk.kelly_fraction:g} = {_pct(used, 2)} "
-            f"(maksimum {_pct(self.risk.max_stake_pct, 0)})",
+            f"Kelly penuh {_pct(full)} x {self.risk.kelly_fraction:g} = {_pct(scaled, 2)}{cap}",
         ]
         if best.news_shift:
             notes.append(f"berita menggeser peluang tuan rumah {best.news_shift * 100:+.1f} poin persen")

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import subprocess
 import sys
+import threading
+import webbrowser
 from datetime import date
 
 from .common.config import load_settings
@@ -13,6 +17,17 @@ from .common.logging import setup_logging
 
 def _print(data) -> None:
     print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+
+
+def _open_file(path) -> None:
+    """Buka berkas dengan aplikasi bawaan (Excel, LibreOffice)."""
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)
+        else:
+            subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(path)], check=False)
+    except OSError as exc:
+        print(f"Berkas tidak bisa dibuka otomatis ({exc}). Buka manual: {path}")
 
 
 def _daily(service, days: float) -> dict:
@@ -51,6 +66,7 @@ def main(argv: list[str] | None = None) -> None:
     web = sub.add_parser("web", help="jalankan halaman web lokal")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=8000)
+    web.add_argument("--open", action="store_true", help="buka halaman di browser")
     sample = sub.add_parser("sample-data", help="buat ulang dataset CSV sintetis")
     sample.add_argument("--seed", type=int, default=2027)
     backtest = sub.add_parser("backtest", help="backtest walk-forward + laporan")
@@ -74,6 +90,7 @@ def main(argv: list[str] | None = None) -> None:
     picks.add_argument("--out", help="lokasi file .xlsx (default data/picks/)")
     picks.add_argument("--odds-file", help="Excel berisi lembar 'Isi Odds' yang sudah diisi")
     picks.add_argument("--no-record", action="store_true", help="jangan catat di ledger")
+    picks.add_argument("--open", action="store_true", help="buka Excel setelah dibuat")
     args = parser.parse_args(argv)
 
     for stream in (sys.stdout, sys.stderr):
@@ -88,6 +105,8 @@ def main(argv: list[str] | None = None) -> None:
         from .web.app import create_app
 
         print(f"Buka http://{args.host}:{args.port} (Ctrl+C untuk berhenti)")
+        if args.open:
+            threading.Timer(1.5, webbrowser.open, [f"http://127.0.0.1:{args.port}"]).start()
         uvicorn.run(create_app(LiveService(settings)), host=args.host, port=args.port, log_level="warning")
     elif args.command == "sample-data":
         from .data_sources.csv_dataset import write_dataset
@@ -127,6 +146,8 @@ def main(argv: list[str] | None = None) -> None:
             path = args.out or service.picks_path()
             _print(service.export_picks(path, days=args.days, record=not args.no_record))
             print(f"Excel: {path}")
+            if args.open:
+                _open_file(path)
         elif args.command == "closing":
             _print(service.closing_snapshot(args.window))
         elif args.command == "check-scores":

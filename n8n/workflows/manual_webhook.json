@@ -1,0 +1,332 @@
+{
+  "id": "edgeSimManual001",
+  "name": "Edge Sim - jalankan manual (webhook)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "edge-sim-run",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "5fbdd558-0e48-5391-9332-1575586b27f6",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "80e8d9f7-3ad2-5e03-85a7-5e6a373b9e89"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://odds:8001/settle",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={}"
+      },
+      "id": "4933e520-d2e1-5e73-9336-d6e20b5935f4",
+      "name": "Cek skor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://odds:8001/news-targets?days=1",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "f04d29ac-a278-5468-81d2-00e29d3f3c99",
+      "name": "Target berita",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "192ce96b-8a22-5d52-9fd5-89765d48ceca",
+              "leftValue": "={{ $json.matches.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1049f2f5-1874-5dc0-ab3d-da90f26fd7f4",
+      "name": "Ada target berita?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://news:8003/signals",
+        "options": {
+          "timeout": 900000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ matches: $json.matches }) }}"
+      },
+      "id": "57b12195-97a9-5d2a-a317-a67a8e64844f",
+      "name": "News Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://odds:8001/news",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ results: $json.results || [] }) }}"
+      },
+      "id": "467c7a40-da08-540e-b001-e7d1ef9bb0d3",
+      "name": "Simpan sinyal berita",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://odds:8001/candidates?days=1",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "167c7cdc-bf4a-5fb6-9eba-93d085235397",
+      "name": "Kandidat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://decision:8002/decide",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ candidates: $json.candidates, record: true }) }}"
+      },
+      "id": "2bdc113e-2ef1-513e-b170-e654edf94977",
+      "name": "Keputusan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://odds:8001/picks.xlsx?days=2",
+        "options": {
+          "timeout": 300000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "a51079a7-7cb5-5505-bff4-1201398e4694",
+      "name": "Unduh Excel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Disposition",
+                "value": "attachment; filename=\"daftar-taruhan-virtual.xlsx\""
+              }
+            ]
+          }
+        }
+      },
+      "id": "ab750995-35ad-5bf1-babb-3755b92d9922",
+      "name": "Kirim Excel",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Cek skor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cek skor": {
+      "main": [
+        [
+          {
+            "node": "Target berita",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Target berita": {
+      "main": [
+        [
+          {
+            "node": "Ada target berita?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ada target berita?": {
+      "main": [
+        [
+          {
+            "node": "News Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kandidat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "News Agent": {
+      "main": [
+        [
+          {
+            "node": "Simpan sinyal berita",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simpan sinyal berita": {
+      "main": [
+        [
+          {
+            "node": "Kandidat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kandidat": {
+      "main": [
+        [
+          {
+            "node": "Keputusan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keputusan": {
+      "main": [
+        [
+          {
+            "node": "Unduh Excel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unduh Excel": {
+      "main": [
+        [
+          {
+            "node": "Kirim Excel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {}
+}

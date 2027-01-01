@@ -77,7 +77,7 @@ def _picks_sheet(sheet: Worksheet, picks: list[dict], info: dict, tz: ZoneInfo) 
         f"Rp{info['bankroll']:,.0f}".replace(",", "."),
         "Batas: maksimum 2% bankroll per taruhan, 6% per hari, stop-loss harian 5%.",
     ])
-    columns = [("No", 5), ("Kickoff (WIB)", 17), ("Liga", 7), ("Tim yang dipilih", 28),
+    columns = [("No", 5), ("Kickoff (WIB)", 17), ("Liga", 9), ("Tim yang dipilih", 28),
                ("Jumlah virtual (Rp)", 16), ("Pertandingan", 40), ("Odds", 7), ("Untung bila menang", 16),
                ("Peluang model", 10), ("Edge", 8), ("Status", 11), ("Alasan", 70)]
     _header(sheet, header, columns)
@@ -104,6 +104,11 @@ def _picks_sheet(sheet: Worksheet, picks: list[dict], info: dict, tz: ZoneInfo) 
     else:
         sheet.cell(first, 1, f"Tidak ada pilihan yang lolos aturan saat ini. Lihat lembar '{SKIPPED_SHEET}' "
                              f"untuk alasannya, atau isi odds di lembar '{ODDS_SHEET}'.")
+    _fit_page(sheet)
+
+
+def _fit_page(sheet: Worksheet) -> None:
+    """Saat dicetak: lanskap, semua kolom dalam satu halaman."""
     sheet.page_setup.orientation = "landscape"
     sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = 1, 0
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
@@ -111,10 +116,10 @@ def _picks_sheet(sheet: Worksheet, picks: list[dict], info: dict, tz: ZoneInfo) 
 
 def _odds_sheet(sheet: Worksheet, matches: list[dict], tz: ZoneInfo) -> None:
     header = _title(sheet, "Isi odds manual", [
-        "Isi kolom kuning dengan odds desimal (mis. 1.85), simpan, lalu jalankan:",
-        'python -m edge_sim picks --odds-file "lokasi-file-ini.xlsx"   (atau run_picks.ps1 -OddsFile ...)',
+        "Isi kolom kuning dengan odds desimal (mis. 1.85), simpan, lalu seret berkas ini ke buat_excel.bat.",
+        'Linux atau terminal: python -m edge_sim picks --odds-file "lokasi-berkas-ini.xlsx"',
     ])
-    _header(sheet, header, [("ID laga (jangan diubah)", 44), ("Kickoff (WIB)", 17), ("Liga", 7),
+    _header(sheet, header, [("ID laga (jangan diubah)", 44), ("Kickoff (WIB)", 17), ("Liga", 9),
                             ("Tuan rumah", 26), ("Tamu", 26), ("Odds tuan rumah", 12), ("Odds seri", 11),
                             ("Odds tamu", 11)])
     for offset, match in enumerate(sorted(matches, key=lambda m: m["kickoff"]), start=1):
@@ -127,15 +132,17 @@ def _odds_sheet(sheet: Worksheet, matches: list[dict], tz: ZoneInfo) -> None:
             sheet.cell(row, column).fill = _INPUT_FILL
         if match["sport"] == "basketball":
             sheet.cell(row, 7, "-").alignment = Alignment(horizontal="center")
+    _fit_page(sheet)
 
 
 def _skipped_sheet(sheet: Worksheet, skipped: list[dict], tz: ZoneInfo) -> None:
     header = _title(sheet, "Laga yang dilewati", ["Alasan setiap laga tidak masuk daftar."])
-    _header(sheet, header, [("Kickoff (WIB)", 17), ("Liga", 7), ("Pertandingan", 44), ("Alasan", 80)])
+    _header(sheet, header, [("Kickoff (WIB)", 17), ("Liga", 9), ("Pertandingan", 44), ("Alasan", 80)])
     for offset, item in enumerate(sorted(skipped, key=lambda m: m["kickoff"]), start=1):
         _write_row(sheet, header + offset, [_local(item["kickoff"], tz), item["league"],
                                             f"{item['home']} vs {item['away']}", item["reason"]],
                    {1: "dd-mm-yyyy hh:mm"}, wrap={3, 4})
+    _fit_page(sheet)
 
 
 def write_picks_workbook(

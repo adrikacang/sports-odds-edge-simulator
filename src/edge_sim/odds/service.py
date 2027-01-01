@@ -8,10 +8,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field
 
-from ..common.api import create_base_app, lazy_service
+from ..common.api import create_base_app, lazy_service, picks_download
 from ..common.schemas import NewsSignal
 from ..live.service import LiveService
 from .edge import edge as edge_value
@@ -39,6 +39,11 @@ class ClosingRequest(BaseModel):
 
 class RefreshRequest(BaseModel):
     league: str | None = None
+
+
+class PicksRequest(BaseModel):
+    days: float = Field(2, gt=0, le=7)
+    record: bool = False
 
 
 def evaluate(prices: dict[str, float], p_model: dict[str, float] | None, method: str) -> dict:
@@ -88,6 +93,19 @@ def create_app(service: LiveService | None = None) -> FastAPI:
         if window is None:
             window = get().settings.odds.closing_window_minutes
         return get().closing_snapshot(window)
+
+    @app.get("/picks.xlsx")
+    def picks_excel(request: Request, days: float = 2):
+        return picks_download(request, get(), days)
+
+    @app.post("/picks")
+    def write_picks(body: PicksRequest):
+        """Tulis Excel ke data/picks (dipakai jadwal harian n8n)."""
+        service = get()
+        path = service.picks_path()
+        summary = service.export_picks(path, days=body.days, record=body.record)
+        shown = path.relative_to(service.settings.root) if path.is_relative_to(service.settings.root) else path
+        return {"file": shown.as_posix(), **summary}
 
     @app.post("/settle")
     def settle():

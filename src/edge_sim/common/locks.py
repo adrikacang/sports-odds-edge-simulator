@@ -8,6 +8,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from .logging import get_logger
+
+log = get_logger("locks")
+
 
 @contextmanager
 def file_lock(path: Path, timeout: float = 60.0) -> Iterator[None]:
@@ -36,15 +40,22 @@ def file_lock(path: Path, timeout: float = 60.0) -> Iterator[None]:
             import fcntl
 
             deadline = time.monotonic() + timeout
+            locked = False
             while True:
                 try:
                     fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
                     break
-                except OSError:
+                except BlockingIOError:
                     if time.monotonic() > deadline:
                         raise TimeoutError(f"kunci {path.name} tidak bisa diambil dalam {timeout:.0f} detik") from None
                     time.sleep(0.05)
+                except OSError as exc:
+                    # Sebagian mount (mis. folder Windows di dalam Docker) tidak mendukung flock.
+                    log.warning("kunci berkas tidak didukung", extra={"path": str(path), "error": str(exc)})
+                    break
             try:
                 yield
             finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+                if locked:
+                    fcntl.flock(handle, fcntl.LOCK_UN)

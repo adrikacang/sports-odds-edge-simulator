@@ -1,0 +1,381 @@
+{
+  "id": "edgeSimDaily0001",
+  "name": "Edge Sim - jadwal harian (simulasi)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "1bd1b696-3105-5d24-9e09-c78714a3232b",
+      "name": "Jadwal harian 09.00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://odds:8001/refresh",
+        "options": {
+          "timeout": 900000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={}"
+      },
+      "id": "fc133805-4312-5358-8918-e94855f052ba",
+      "name": "Muat data liga",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://odds:8001/settle",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={}"
+      },
+      "id": "d7776b60-d4ef-5190-9a14-fefbc4b1f787",
+      "name": "Cek skor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://odds:8001/news-targets?days=1",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "b1594b9d-1724-58c1-be44-09ffceb191d1",
+      "name": "Target berita",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b24c2fff-1c6e-5482-8af9-0d3746e770f1",
+              "leftValue": "={{ $json.matches.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b9350a6d-77c1-5d90-ba1f-de609fb23b8c",
+      "name": "Ada target berita?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://news:8003/signals",
+        "options": {
+          "timeout": 900000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ matches: $json.matches }) }}"
+      },
+      "id": "8c459bbb-5a51-5709-a8fb-ce8e6825bcdd",
+      "name": "News Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://odds:8001/news",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ results: $json.results || [] }) }}"
+      },
+      "id": "8f1ef04b-8b38-52af-9666-6ed9fc09ef57",
+      "name": "Simpan sinyal berita",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://odds:8001/candidates?days=1",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "bc455b72-4a21-5cfe-b5dc-72c1a308e131",
+      "name": "Kandidat",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://decision:8002/decide",
+        "options": {
+          "timeout": 120000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ candidates: $json.candidates, record: true }) }}"
+      },
+      "id": "d34fb44b-2973-5b82-a05b-c71b400bc7c9",
+      "name": "Keputusan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://odds:8001/picks",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ days: 2, record: false }) }}"
+      },
+      "id": "1f0e1bc2-4654-59e8-ac17-f4df84e51b00",
+      "name": "Buat Excel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "eb6ed1e9-a75c-5317-98c7-bbd11cc3be18",
+      "name": "Setiap 30 menit",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://odds:8001/closing-snapshot",
+        "options": {
+          "timeout": 180000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={}"
+      },
+      "id": "cbce9bd3-f519-52cc-8449-53d133577a1d",
+      "name": "Closing odds",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        560
+      ]
+    }
+  ],
+  "connections": {
+    "Jadwal harian 09.00": {
+      "main": [
+        [
+          {
+            "node": "Muat data liga",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Muat data liga": {
+      "main": [
+        [
+          {
+            "node": "Cek skor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cek skor": {
+      "main": [
+        [
+          {
+            "node": "Target berita",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Target berita": {
+      "main": [
+        [
+          {
+            "node": "Ada target berita?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ada target berita?": {
+      "main": [
+        [
+          {
+            "node": "News Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kandidat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "News Agent": {
+      "main": [
+        [
+          {
+            "node": "Simpan sinyal berita",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simpan sinyal berita": {
+      "main": [
+        [
+          {
+            "node": "Kandidat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kandidat": {
+      "main": [
+        [
+          {
+            "node": "Keputusan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keputusan": {
+      "main": [
+        [
+          {
+            "node": "Buat Excel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Setiap 30 menit": {
+      "main": [
+        [
+          {
+            "node": "Closing odds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta"
+  },
+  "pinData": {}
+}

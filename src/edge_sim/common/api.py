@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import os
 import threading
 from contextlib import asynccontextmanager
 from typing import Callable
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -35,14 +36,11 @@ def lazy_service(service: LiveService | None = None) -> Callable[[], LiveService
     return get
 
 
-def create_base_app(title: str, get_service: Callable[[], LiveService]) -> FastAPI:
-    @asynccontextmanager
-    async def lifespan(app: FastAPI):
-        settings = get_service().settings
-        setup_logging(settings.app.log_level, settings.root / "logs")
-        yield
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-    app = FastAPI(title=title, lifespan=lifespan)
+
+def add_local_guards(app: FastAPI) -> None:
+    """Pengaman layanan lokal tanpa autentikasi: tolak Host asing dan perintah dari situs lain."""
     hosts = [h.strip() for h in os.getenv("EDGE_SIM_ALLOWED_HOSTS", DEFAULT_HOSTS).split(",") if h.strip()]
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
@@ -58,6 +56,28 @@ def create_base_app(title: str, get_service: Callable[[], LiveService]) -> FastA
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+
+def picks_download(request: Request, service: LiveService, days: float) -> Response:
+    """Unduhan Excel daftar taruhan virtual. Tidak mencatat taruhan apa pun."""
+    # Ekspor ikut menyinkronkan odds (memakai kredit API), jadi tolak pemicu dari situs lain.
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        return JSONResponse({"detail": "Permintaan lintas-situs ditolak."}, status_code=403)
+    buffer = io.BytesIO()
+    service.export_picks(buffer, days=min(max(days, 0.1), 7), record=False)
+    return Response(buffer.getvalue(), media_type=XLSX,
+                    headers={"Content-Disposition": f'attachment; filename="{service.picks_path().name}"'})
+
+
+def create_base_app(title: str, get_service: Callable[[], LiveService]) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        settings = get_service().settings
+        setup_logging(settings.app.log_level, settings.root / "logs")
+        yield
+
+    app = FastAPI(title=title, lifespan=lifespan)
+    add_local_guards(app)
 
     def error(status: int):
         async def handler(request: Request, exc: Exception):

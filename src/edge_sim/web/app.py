@@ -5,19 +5,18 @@ Jalankan: python -m edge_sim web   (atau uvicorn edge_sim.web.app:app --port 800
 
 from __future__ import annotations
 
-import io
 import mimetypes
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
 from ..backtest.service import describe_datasets, run_dataset_backtest
-from ..common.api import create_base_app, lazy_service
+from ..common.api import create_base_app, lazy_service, picks_download
 from ..evaluation.montecarlo import run_risk_simulation
 from ..live.service import LiveService
 
@@ -155,17 +154,7 @@ def create_app(service: LiveService | None = None) -> FastAPI:
 
     @app.get("/api/picks.xlsx")
     def picks_excel(request: Request, days: float = 2):
-        # Ekspor ikut menyinkronkan odds (memakai kredit API), jadi tolak pemicu dari situs lain.
-        if request.headers.get("sec-fetch-site") == "cross-site":
-            return JSONResponse({"detail": "Permintaan lintas-situs ditolak."}, status_code=403)
-        buffer = io.BytesIO()
-        get().export_picks(buffer, days=min(max(days, 0.1), 7), record=False)  # GET tidak mencatat apa pun
-        name = f"daftar-taruhan-virtual-{date.today():%Y%m%d}.xlsx"
-        return Response(
-            buffer.getvalue(),
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="{name}"'},
-        )
+        return picks_download(request, get(), days)
 
     @app.post("/api/risk-sim")
     def risk_sim(body: RiskSimRequest):
