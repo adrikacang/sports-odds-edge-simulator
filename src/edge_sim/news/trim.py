@@ -59,6 +59,22 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "Celta Vigo": ("Celta",),
     "Rayo Vallecano": ("Rayo",),
     "Real Betis": ("Betis",),
+    # Liga Champions. "Inter", "Sporting", dan "Sabah" polos sengaja tidak ada (Inter Miami, sporting director, koran Sabah).
+    "AEK Athens": ("AEK",),
+    "Bayern Munich": ("Bayern",),
+    "Bodø/Glimt": ("Bodo/Glimt", "Bodo Glimt"),
+    "Borussia Dortmund": ("Dortmund",),
+    "Club Brugge": ("Club Bruges", "Bruges"),
+    "Inter Milan": ("Internazionale",),
+    "PSV Eindhoven": ("PSV",),
+    "Paris Saint-Germain": ("Paris St-Germain", "Paris Saint Germain", "PSG"),
+    "RB Leipzig": ("Leipzig",),
+    "Sabah Baku": ("Sabah FK",),
+    "Shakhtar Donetsk": ("Shakhtar",),
+    "Slavia Prague": ("Slavia",),
+    "Slovan Bratislava": ("Slovan",),
+    "Sporting CP": ("Sporting Lisbon",),
+    # Indonesia dan NBA
     "Borneo Samarinda": ("Borneo FC",),
     "Portland Trail Blazers": ("Trail Blazers", "Blazers"),
 }

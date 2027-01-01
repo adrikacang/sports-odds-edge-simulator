@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SEL, STATUS, api, count, dateTime, dec1, isNum, money, odd, pct, signedPct } from '../lib.js';
+import { SEL, STATUS, api, count, dateTime, dec1, isNum, loadingDataText, money, odd, pct, signedPct, waitForLeagueData } from '../lib.js';
 import { Empty, ErrorBox, List, Loading, Notice, Table, TaskStatus, useTask } from '../ui.jsx';
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function Source({ source, index }) {
   let url = null;
@@ -168,19 +166,11 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
     task.clear();
   };
 
-  const loadData = () => task.run(`Memuat data ${league} di latar belakang…`, async () => {
+  const loadData = () => task.run(loadingDataText(league), async () => {
     const key = league;
     setMessage(null);
     await api('/api/data/refresh', { league: key });
-    let state = null;
-    for (let i = 0; i < 300; i++) {
-      await sleep(2000);
-      const res = await api('/api/data/status');
-      state = res.leagues && res.leagues[key];
-      if (!state || state.state !== 'running') break;
-    }
-    if (state && state.state === 'running') throw new Error('Pemuatan data belum selesai. Coba segarkan daftar nanti.');
-    if (state && state.state === 'error') throw new Error(state.message || `Gagal memuat data ${key}.`);
+    const state = await waitForLeagueData(key);
     try { setStatus(await api('/api/status')); } catch { /* daftar laga tetap dimuat */ }
     if (current.current !== key) return;
     await load();

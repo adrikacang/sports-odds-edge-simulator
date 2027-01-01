@@ -27,7 +27,7 @@
         "method": "POST",
         "url": "http://odds:8001/refresh",
         "options": {
-          "timeout": 900000
+          "timeout": 2700000
         },
         "sendBody": true,
         "specifyBody": "json",

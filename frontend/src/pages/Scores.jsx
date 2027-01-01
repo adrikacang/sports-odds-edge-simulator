@@ -48,7 +48,7 @@ export default function Scores({ status, account, accountError, loadAccount, app
   const today = (account && account.today) || {};
 
   const openReset = () => {
-    setBankroll(String((account && account.initial_bankroll) || status.initial_bankroll || 10000000));
+    setBankroll(String((account && account.initial_bankroll) || status.initial_bankroll || 100000));
     reset.clear();
     dialog.current.showModal();
   };
@@ -93,7 +93,7 @@ export default function Scores({ status, account, accountError, loadAccount, app
           {pending.length > 0 && (
             <div className="card">
               <h3>Input skor manual</h3>
-              <p className="muted">Gunakan hanya untuk skor akhir yang sudah pasti.</p>
+              <p className="muted">Isi hanya skor yang sudah pasti. Sepak bola: skor menit ke-90, tanpa perpanjangan waktu dan adu penalti. Basket: skor akhir, termasuk overtime.</p>
               {pending.map((bet) => (
                 <ScoreForm key={bet.match_id} bet={bet} onDone={(res) => { setManual(res); applyAccount(res.account); }} />
               ))}

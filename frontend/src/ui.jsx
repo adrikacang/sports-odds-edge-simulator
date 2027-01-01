@@ -50,9 +50,9 @@ export const Tile = ({ label, value, sub, cls }) => (
   </div>
 );
 
-export function Table({ caption, columns, rows, rowKey }) {
+export function Table({ caption, columns, rows, rowKey, className }) {
   return (
-    <div className="table-wrap" tabIndex={0} role="region" aria-label={caption}>
+    <div className={`table-wrap ${className || ''}`} tabIndex={0} role="region" aria-label={caption}>
       <table>
         <thead>
           <tr>{columns.map((c) => <th key={c.label} scope="col" className={c.num ? 'num' : undefined}>{c.label}</th>)}</tr>

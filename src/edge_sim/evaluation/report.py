@@ -30,11 +30,12 @@ def _fmt_num(value: float | None, digits: int = 4) -> str:
 def plot_bankroll(result: BacktestResult, path: Path) -> None:
     fig, axis = plt.subplots(figsize=(9, 4.5), dpi=120)
     times = [t for t, _ in result.equity]
-    values = [v / 1_000_000 for _, v in result.equity]
+    unit, label = (1_000_000, "juta") if result.initial_bankroll >= 1_000_000 else (1_000, "ribu")
+    values = [v / unit for _, v in result.equity]
     axis.plot(times, values, color="#20808D", linewidth=1.6, drawstyle="steps-post")
-    axis.axhline(result.initial_bankroll / 1_000_000, color="#77766F", linestyle="--", linewidth=1)
+    axis.axhline(result.initial_bankroll / unit, color="#77766F", linestyle="--", linewidth=1)
     axis.set_title("Bankroll virtual")
-    axis.set_ylabel("juta rupiah")
+    axis.set_ylabel(f"{label} rupiah")
     axis.grid(alpha=0.25)
     fig.autofmt_xdate()
     fig.tight_layout()

@@ -16,7 +16,7 @@ Semua endpoint berada di origin yang sama dengan halaman (`http://127.0.0.1:8000
   "mode": "simulation",
   "currency": "IDR",
   "timezone": "Asia/Jakarta",
-  "initial_bankroll": 10000000,
+  "initial_bankroll": 100000,
   "leagues": [
     {"key": "EPL", "name": "English Premier League", "sport": "soccer", "market": "1X2",
      "odds_source": "manual",
@@ -44,7 +44,7 @@ Body (semua opsional kecuali `dataset`):
 
 ```json
 {"dataset": "sample", "leagues": ["EPL-SIM"], "soccer_model": "poisson", "basketball_model": "elo",
- "initial_bankroll": 10000000, "use_news": true, "start_date": "2025-08-01", "end_date": null}
+ "initial_bankroll": 100000, "use_news": true, "start_date": "2025-08-01", "end_date": null}
 ```
 
 Respons:
@@ -57,8 +57,8 @@ Respons:
   "params": {},
   "summary": {
     "n_matches": 1000, "n_bets": 150, "wins": 60, "hit_rate": 0.40,
-    "total_staked": 20000000, "profit": 600000, "roi": 0.03, "roi_ci_low": -0.02, "roi_ci_high": 0.08,
-    "initial_bankroll": 10000000, "final_bankroll": 10600000, "growth": 0.06,
+    "total_staked": 200000, "profit": 6000, "roi": 0.03, "roi_ci_low": -0.02, "roi_ci_high": 0.08,
+    "initial_bankroll": 100000, "final_bankroll": 106000, "growth": 0.06,
     "max_drawdown": 0.12, "avg_odds": 2.4, "avg_edge": 0.07,
     "clv_mean": 0.02, "clv_fair_mean": 0.01, "clv_beat_rate": 0.55,
     "brier_model": 0.58, "brier_model_no_news": 0.59, "brier_market": 0.57, "brier_closing": 0.56,
@@ -66,7 +66,7 @@ Respons:
     "skipped": {"edge": 800, "confidence": 20, "stop_loss": 2, "exposure": 5, "odds": 0, "stake": 0},
     "verdict": {"level": "warning", "title": "Belum ada bukti edge", "detail": "..."}
   },
-  "equity": [{"t": "2025-08-01T12:00:00Z", "bankroll": 10000000}],
+  "equity": [{"t": "2025-08-01T12:00:00Z", "bankroll": 100000}],
   "calibration": {
     "model": [{"p_mean": 0.07, "observed": 0.06, "n": 120}],
     "closing": [{"p_mean": 0.08, "observed": 0.07, "n": 130}]
@@ -104,7 +104,7 @@ Laga mendatang untuk paper trading.
       "news": [{"team": "Arsenal", "impact": -1.0, "confidence": 0.8, "absent_players": ["Saka"],
                 "sources": ["https://..."], "origin": "structured", "as_of": "2027-01-01T08:00:00Z"}],
       "odds": {"home": 1.90, "draw": 3.50, "away": 4.20, "source": "manual", "captured_at": "2027-01-01T09:00:00Z"},
-      "evaluation": {"selection": "home", "odds": 1.90, "p_model": 0.56, "edge": 0.064, "stake": 177700,
+      "evaluation": {"selection": "home", "odds": 1.90, "p_model": 0.56, "edge": 0.064, "stake": 1700,
                      "action": "bet", "alasan": "..."},
       "bet": null
     }
@@ -114,7 +114,29 @@ Laga mendatang untuk paper trading.
 
 - `probabilities.model` null: riwayat hasil belum dimuat atau tim tidak dikenal.
 - `odds` null: belum ada odds (isi manual). Tanpa odds, `evaluation` null.
-- `bet` terisi `{"id": 1, "selection": "home", "odds": 1.9, "stake": 177700, "status": "pending"}` bila laga sudah dipasang.
+- `bet` terisi `{"id": 1, "selection": "home", "odds": 1.9, "stake": 1700, "status": "pending"}` bila laga sudah dipasang.
+
+## GET /api/champion?league=UCL
+
+Peluang juara turnamen dari 20.000 simulasi. Hasilnya disimpan di memori selama data dan tanggalnya tidak berubah.
+
+```json
+{
+  "league": "UCL", "name": "UEFA Champions League", "season": "2026/27",
+  "generated_at": "2027-01-01T14:45:00Z", "simulations": 20000,
+  "stage": "league", "stage_label": "Fase liga: 108 dari 144 laga selesai",
+  "next_kickoff": "2027-01-19T17:45:00Z", "champion": null, "note": null,
+  "teams": [
+    {"team": "Barcelona", "rank": 2, "played": 6, "points": 15, "goal_diff": 9, "history_matches": 130,
+     "p_top8": 0.97, "p_r16": 0.99, "p_qf": 0.7, "p_sf": 0.5, "p_final": 0.3, "p_title": 0.2, "fair_odds": 5.0}
+  ]
+}
+```
+
+- `stage`: `league`, `playoff`, `r16`, `qf`, `sf`, `final`, `done`.
+- `teams` urut dari `p_title` tertinggi. `fair_odds` = 1 / `p_title`, atau `null` bila klub tidak pernah juara di simulasi.
+- Data belum dimuat atau jadwalnya belum lengkap: HTTP 200 dengan `teams: []` dan penjelasan di `note`.
+- Liga tanpa babak gugur: HTTP 400.
 
 ## POST /api/odds
 
@@ -138,7 +160,7 @@ Respons:
 
 ```json
 {"decisions": [{"match_id": "...", "home_team": "A", "away_team": "B", "market": "1X2", "selection": "home",
-                "odds": 1.9, "p_model": 0.56, "edge": 0.064, "stake": 177700, "action": "bet", "alasan": "..."}],
+                "odds": 1.9, "p_model": 0.56, "edge": 0.064, "stake": 1700, "action": "bet", "alasan": "..."}],
  "account": {}}
 ```
 
@@ -146,15 +168,15 @@ Respons:
 
 ```json
 {
-  "initial_bankroll": 10000000, "bankroll": 10000000, "open_exposure": 177700, "available": 9822300,
-  "today": {"date": "2027-01-01", "start_bankroll": 10000000, "exposure": 177700, "realized_pnl": 0,
+  "initial_bankroll": 100000, "bankroll": 100000, "open_exposure": 1700, "available": 98300,
+  "today": {"date": "2027-01-01", "start_bankroll": 100000, "exposure": 1700, "realized_pnl": 0,
             "stop_loss_active": false},
   "summary": {"n_bets": 1, "wins": 0, "losses": 0, "pending": 1, "profit": 0, "roi": null,
               "hit_rate": null, "clv_mean": null},
   "bets": [
     {"id": 1, "match_id": "...", "decided_at": "2027-01-01T09:00:00Z", "kickoff": "2027-01-02T15:00:00Z",
      "league": "EPL", "sport": "soccer", "home": "A", "away": "B", "selection": "home", "odds": 1.9,
-     "closing_odds": null, "clv": null, "p_model": 0.56, "edge": 0.064, "stake": 177700,
+     "closing_odds": null, "clv": null, "p_model": 0.56, "edge": 0.064, "stake": 1700,
      "status": "pending", "score": null, "pnl": null, "alasan": "..."}
   ]
 }
@@ -168,7 +190,7 @@ Ambil hasil pertandingan lalu selesaikan taruhan virtual. Body `{}`.
 
 ```json
 {"checked": 3,
- "settled": [{"bet_id": 1, "match": "A vs B", "score": "2-1", "status": "won", "pnl": 160000}],
+ "settled": [{"bet_id": 1, "match": "A vs B", "score": "2-1", "status": "won", "pnl": 1530}],
  "still_pending": 2,
  "errors": [],
  "account": {}}
@@ -177,6 +199,7 @@ Ambil hasil pertandingan lalu selesaikan taruhan virtual. Body `{}`.
 ## POST /api/results
 
 Skor manual: `{"match_id": "...", "home_score": 2, "away_score": 1}`. Respons sama dengan check-scores.
+Sepak bola memakai skor menit ke-90 (tanpa perpanjangan waktu dan penalti), basket skor akhir termasuk overtime.
 
 ## POST /api/closing-snapshot
 
@@ -185,7 +208,7 @@ Respons: `{"captured": 1, "errors": []}`.
 
 ## POST /api/account/reset
 
-`{"initial_bankroll": 10000000}` membuat akun simulasi baru (akun lama diarsipkan). Respons: objek account.
+`{"initial_bankroll": 100000}` membuat akun simulasi baru (akun lama diarsipkan). Respons: objek account.
 
 ## POST /api/data/refresh
 
@@ -204,11 +227,11 @@ Respons: `{"captured": 1, "errors": []}`.
 Simulator risiko Monte Carlo (edukasi). Stake dihitung dari `p_model` (keyakinan model), hasil laga diundi
 dari `p_true` (peluang sebenarnya), memakai aturan risiko yang sama dengan mesin keputusan.
 
-Body (semua opsional; nilai di bawah adalah default):
+Body (semua opsional; nilai di bawah adalah default, `initial_bankroll` mengikuti `config.yaml`):
 
 ```json
 {"odds": 2.1, "p_model": 0.52, "p_true": 0.47, "n_bets": 500, "bets_per_day": 3,
- "initial_bankroll": 10000000, "paths": 2000, "seed": 1}
+ "initial_bankroll": 100000, "paths": 2000, "seed": 1}
 ```
 
 Batas: `odds` 1.01–100; `p_model`,`p_true` 0.001–0.999; `n_bets` 10–5000; `bets_per_day` 1–20;
@@ -220,8 +243,8 @@ Respons:
 {
   "edge_model": 0.092, "edge_true": -0.013, "eligible": true,
   "stake_fraction": 0.02, "min_edge": 0.04,
-  "points": [{"bet": 0, "p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000}],
-  "final": {"p5": 7000000, "p50": 9300000, "p95": 12500000, "mean": 9500000},
+  "points": [{"bet": 0, "p5": 100000, "p25": 100000, "p50": 100000, "p75": 100000, "p95": 100000}],
+  "final": {"p5": 70000, "p50": 93000, "p95": 125000, "mean": 95000},
   "prob_loss": 0.68,
   "max_drawdown": {"p50": 0.22, "p95": 0.41},
   "prob_drawdown_over_20": 0.57,
@@ -236,8 +259,8 @@ Respons:
 
 ## GET /api/picks.xlsx?days=2
 
-Unduhan Excel (attachment) daftar taruhan virtual: lembar "Pilihan" (tim dan jumlah), "Isi Odds", dan
-"Dilewati". Berisi taruhan yang sudah dicatat dan usulan yang belum dicatat; tidak mencatat apa pun.
+Unduhan Excel (attachment) daftar taruhan virtual: lembar "Pilihan" (tim dan jumlah), "Juara UCL",
+"Isi Odds", dan "Dilewati". Berisi taruhan tercatat yang belum dinilai (juga yang laganya sudah mulai) dan usulan yang belum dicatat; tidak mencatat apa pun.
 Di halaman cukup tautan biasa: `<a href="/api/picks.xlsx?days=2" download>`.
 
 ## POST /api/news/refresh

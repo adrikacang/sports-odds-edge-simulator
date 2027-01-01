@@ -165,3 +165,19 @@ export function CalibrationChart({ calibration }) {
     </div>
   );
 }
+
+/* Batang horizontal; items: [{label, value (0..1), text}]. Teks tetap terbaca pembaca layar. */
+export function BarChart({ items, label }) {
+  const max = Math.max(...items.map((item) => item.value || 0), 0);
+  return (
+    <ol className="bars" aria-label={label}>
+      {items.map((item) => (
+        <li key={item.label}>
+          <span className="bar-label">{item.label}</span>
+          <span className="bar-track" aria-hidden="true"><span style={{ width: `${max > 0 ? (item.value / max) * 100 : 0}%` }} /></span>
+          <span className="bar-value">{item.text}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}

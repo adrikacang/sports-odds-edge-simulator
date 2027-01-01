@@ -5,15 +5,28 @@ import Summary from './pages/Summary.jsx';
 import Backtest from './pages/Backtest.jsx';
 import Matches from './pages/Matches.jsx';
 import Scores from './pages/Scores.jsx';
+import Champion from './pages/Champion.jsx';
 import Risk from './pages/Risk.jsx';
 
 const TABS = [
   ['ringkasan', 'Ringkasan', Summary],
   ['simulasi', 'Simulasi', Backtest],
   ['laga', 'Laga Mendatang', Matches],
+  ['juara', 'Juara UCL', Champion],
   ['skor', 'Cek Skor', Scores],
   ['risiko', 'Risiko', Risk],
 ];
+
+const ICONS = {
+  ringkasan: 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 13h7v7H4z',
+  simulasi: 'M4 4v16h16M7 15l4-5 3 3 5-7',
+  laga: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
+  juara: 'M8 4h8v6a4 4 0 0 1-8 0zM8 6H5a3 4 0 0 0 3 5M16 6h3a3 4 0 0 1-3 5M12 14v5M8 20h8',
+  skor: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12l3 3 5-6',
+  risiko: 'M12 3l8 3v6c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6zM12 8v5M12 16.5v.01',
+};
+
+const Icon = ({ name }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
 
 const readHash = () => {
   const name = window.location.hash.slice(1);
@@ -82,14 +95,22 @@ export default function App() {
   return (
     <>
       <button type="button" className="skip" onClick={() => main.current.focus()}>Lompat ke konten</button>
-      <p className="mode-banner"><strong>MODE SIMULASI:</strong> modal virtual, tidak ada taruhan yang dipasang ke bandar mana pun. Pada uji data nyata model bawaan rugi di semua liga yang diuji: EPL −14,6%, Championship −9,3%, La Liga −28,3%, NBA −6,7%.</p>
-      <header className="top">
-        <h1>Sports Odds Edge Simulator</h1>
-        <nav aria-label="Halaman">
-          {TABS.map(([key, label]) => (
-            <a key={key} href={`#${key}`} aria-current={tab === key ? 'page' : undefined}>{label}</a>
-          ))}
-        </nav>
+      <p className="mode-banner"><strong>MODE SIMULASI:</strong> modal virtual, tidak ada taruhan yang dipasang ke bandar mana pun. Pada uji data nyata model bawaan rugi di semua kompetisi yang diuji: EPL −14,6%, Championship −9,3%, La Liga −28,3%, NBA −6,7%, Liga Champions −13,6%.</p>
+      <header className="appbar">
+        <div className="appbar-inner">
+          <div className="brand">
+            <span className="brand-mark"><Icon name="simulasi" /></span>
+            <div>
+              <h1>Sports Odds Edge Simulator</h1>
+              <p>Taruhan virtual untuk belajar peluang dan risiko</p>
+            </div>
+          </div>
+          <nav aria-label="Halaman">
+            {TABS.map(([key, label]) => (
+              <a key={key} href={`#${key}`} aria-current={tab === key ? 'page' : undefined}><Icon name={key} /><span>{label}</span></a>
+            ))}
+          </nav>
+        </div>
       </header>
       <main ref={main} tabIndex={-1}>
         <details className="help">

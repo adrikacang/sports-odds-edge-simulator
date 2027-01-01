@@ -17,7 +17,9 @@ from ..common.config import Settings, load_settings
 from ..common.logging import get_logger
 from ..common.schemas import Candidate, Decision, Match, NewsSignal, OddsQuote, Sport
 from ..common.teams import slug
-from ..data_sources.history import HistoryStore, fixture_key, make_match, merge_matches, season_start_year
+from ..data_sources.history import (
+    HistoryStore, fixture_key, make_match, merge_matches, season_part, season_start_year,
+)
 from ..data_sources.http import Fetch, SourceError, http_fetch
 from ..data_sources.odds_providers import ApifyOdds, TheOddsApi
 from ..decision.engine import DecisionEngine
@@ -25,9 +27,11 @@ from ..export.excel import read_odds_sheet, write_picks_workbook
 from ..ledger.db import SETTLED, DecisionRow, Ledger
 from ..models import AVAILABLE, build_model, default_model, model_confidence
 from ..models.base import Prediction
+from ..models.cross_league import CrossLeagueModel
 from ..odds.candidates import build_candidates, could_clear_edge
 from ..odds.margin import fair_probabilities, overround, plausible
 from ..odds.news_adjust import adjust_for_news, latest_signal
+from ..tournament.champions_league import forecast, read_season
 
 log = get_logger("live")
 
@@ -68,6 +72,7 @@ class LiveService:
         self.engine = DecisionEngine(self.settings.risk)
         self._harness = harness
         self._models: dict[str, tuple[tuple, object]] = {}
+        self._champions: dict[str, tuple[tuple, dict]] = {}
         self._synced: dict[str, tuple[datetime, str | None]] = {}
         self._refresh: dict[str, dict] = {}
         self._refresh_lock = threading.Lock()
@@ -96,20 +101,19 @@ class LiveService:
     def schedule(self, league: str) -> list[Match]:
         """Riwayat + jadwal dari berkas, ditambah laga yang hanya diketahui dari sumber odds."""
         data = self.history.load(league)
-        history, postponed = data.matches, set(data.postponed)
+        history, postponed, cup = data.matches, set(data.postponed), self.league(league).cup
         by_pair: dict[tuple[str, str], list[Match]] = {}
         for m in history:
             by_pair.setdefault((slug(m.home_team), slug(m.away_team)), []).append(m)
 
         def superseded(match: Match) -> bool:
-            if match.sport is Sport.SOCCER and fixture_key(match) in postponed:
+            if match.sport is Sport.SOCCER and fixture_key(match, cup) in postponed:
                 return True
             for other in by_pair.get((slug(match.home_team), slug(match.away_team)), []):
                 if abs(other.kickoff - match.kickoff) <= match.sport.fixture_tolerance:
                     return True
                 # Sepak bola: pasangan ini hanya sekali per musim, jadi jadwal lama sudah dipindahkan.
-                if match.sport is Sport.SOCCER and (season_start_year(match.sport, other.kickoff)
-                                                    == season_start_year(match.sport, match.kickoff)):
+                if match.sport is Sport.SOCCER and fixture_key(other, cup)[2] == fixture_key(match, cup)[2]:
                     return True
             return False
 
@@ -131,25 +135,50 @@ class LiveService:
     def model_for(self, league: str):
         cfg = self.league(league)
         now = self.now()
-        data = self.history.load(league)
+        data = {key: self.history.load(key) for key in (league, *cfg.strength_leagues)}
         duration = self.settings.backtest.duration(cfg.sport)
-        finished = [m for m in data.matches if m.finished and m.kickoff + duration <= now]
-        if len(finished) < self.settings.model.min_train_matches:
+        finished = {key: [m for m in item.matches if m.finished and m.kickoff + duration <= now]
+                    for key, item in data.items()}
+        if len(finished[league]) < self.settings.model.min_train_matches:
             return None
-        name = default_model(cfg.sport, self.settings.model)
-        key = (data.updated_at, len(finished), name, now.date())
+        name = CrossLeagueModel.name if cfg.strength_leagues else default_model(cfg.sport, self.settings.model)
+        key = (tuple((data[k].updated_at, len(finished[k])) for k in data), name, now.date())
         cached = self._models.get(league)
         if cached and cached[0] == key:
             return cached[1]
-        model = build_model(name, cfg.sport, self.settings.model).fit(finished, now)
+        as_of = now
+        if cfg.strength_leagues:
+            # Umur laga dihitung sampai akhir hari, jadi simulasi juara memberi angka yang sama sepanjang hari
+            # di dashboard, terminal, dan Excel. Laga yang belum selesai sudah disaring di atas.
+            as_of = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+            model = CrossLeagueModel(
+                self.settings.model.cross_league, self._countries(data),
+                {k for k in data if self.settings.league_cfg(k).cup}, self.settings.model.history_days,
+            )
+        else:
+            model = build_model(name, cfg.sport, self.settings.model)
+        model.fit([m for group in finished.values() for m in group], as_of)
         self._models[league] = (key, model)
         return model
+
+    def _countries(self, data: dict) -> dict[str, str]:
+        """Negara tiap klub: dari liga domestiknya dulu (Monaco main di Prancis), lalu dari data kompetisi Eropa."""
+        countries: dict[str, str] = {}
+        for key, item in data.items():
+            country = self.settings.league_cfg(key).country
+            if country:
+                countries.update({team: country for m in item.matches for team in (m.home_team, m.away_team)})
+        for item in data.values():
+            for team, country in item.countries.items():
+                countries.setdefault(team, country)
+        return countries
 
     def predict(self, match: Match) -> tuple[Prediction, str] | None:
         model = self.model_for(match.league)
         if model is None:
             return None
-        prediction = model.predict(match.home_team, match.away_team, match.kickoff)
+        extra = {"neutral": True} if match.neutral and isinstance(model, CrossLeagueModel) else {}
+        prediction = model.predict(match.home_team, match.away_team, match.kickoff, **extra)
         if not prediction.home_matches or not prediction.away_matches:
             return None  # tim tidak dikenal
         return prediction, model.name
@@ -220,8 +249,7 @@ class LiveService:
             raise ValueError("Odds desimal harus berupa angka lebih besar dari 1.")
         captured, bet = now, None
         if kind == "closing":
-            bet = self._existing_bet(self._bets(self.account_row().id), match_id, match.sport,
-                                     match.home_team, match.away_team, match.kickoff)
+            bet = self._existing_bet(self._bets(self.account_row().id), match)
             kickoff = min(match.kickoff, bet.kickoff) if bet else match.kickoff
             captured = min(now, kickoff - timedelta(minutes=1))
         quote = OddsQuote(match_id=match_id, bookmaker=MANUAL, kind=kind, captured_at=captured,
@@ -280,18 +308,22 @@ class LiveService:
     def _bets(self, account_id: int) -> list[DecisionRow]:
         return [d for d in self.ledger.decisions(account_id, action="bet") if d.status != "void"]
 
-    @staticmethod
-    def _existing_bet(bets: list[DecisionRow], match_id: str, sport: Sport, home: str, away: str,
-                      kickoff: datetime):
+    def _period(self, league: str, sport: Sport, kickoff: datetime) -> int:
+        """Rentang yang pasangan kandang-tandangnya hanya sekali: satu musim, atau satu paruh musim di piala."""
+        cfg = self.settings.leagues.get(league)
+        return season_part(sport, kickoff, bool(cfg and cfg.cup))
+
+    def _existing_bet(self, bets: list[DecisionRow], match: Match | Candidate):
         for bet in bets:
-            if bet.match_id == match_id or same_fixture(
-                sport, bet.home_team, bet.away_team, bet.kickoff, home, away, kickoff
+            if bet.match_id == match.match_id or same_fixture(
+                match.sport, bet.home_team, bet.away_team, bet.kickoff, match.home_team, match.away_team, match.kickoff
             ):
                 return bet
             # Sepak bola: taruhan pending atas pasangan yang sama di musim ini (laga dijadwal ulang).
-            if (sport is Sport.SOCCER and bet.status == "pending" and bet.sport == sport.value
-                    and slug(bet.home_team) == slug(home) and slug(bet.away_team) == slug(away)
-                    and season_start_year(sport, bet.kickoff) == season_start_year(sport, kickoff)):
+            if (match.sport is Sport.SOCCER and bet.status == "pending" and bet.sport == match.sport.value
+                    and slug(bet.home_team) == slug(match.home_team) and slug(bet.away_team) == slug(match.away_team)
+                    and self._period(bet.league, match.sport, bet.kickoff)
+                    == self._period(match.league, match.sport, match.kickoff)):
                 return bet
         return None
 
@@ -329,8 +361,7 @@ class LiveService:
             odds = {**quote.prices(match.sport), "source": source, "captured_at": _iso(quote.captured_at),
                     "bookmaker": quote.bookmaker}
 
-        bet = self._existing_bet(context["bets"], match.match_id, match.sport, match.home_team, match.away_team,
-                                 match.kickoff)
+        bet = self._existing_bet(context["bets"], match)
         if predicted and found and match.kickoff > now:
             candidates, reason = self.candidates_for(match)
             if candidates:
@@ -437,7 +468,7 @@ class LiveService:
             context = self._context(now)
             already = {
                 c.match_id for c in unique
-                if self._existing_bet(context["bets"], c.match_id, c.sport, c.home_team, c.away_team, c.kickoff)
+                if self._existing_bet(context["bets"], c)
             }
             decisions = self.engine.decide(
                 unique, context["state"], context["equity"], context["available"], already
@@ -487,8 +518,8 @@ class LiveService:
         rows = [
             {"kickoff": b.kickoff, "league": b.league, "home": b.home_team, "away": b.away_team,
              "selection": b.selection, "odds": b.odds, "p_model": b.p_model, "edge": b.edge, "stake": b.stake,
-             "status": "dicatat", "alasan": b.reason}
-            for b in self._bets(self.account_row().id) if b.status == "pending" and b.kickoff > now
+             "status": "dicatat" if b.kickoff > now else "menunggu hasil", "alasan": b.reason}
+            for b in self._bets(self.account_row().id) if b.status == "pending"
         ]
         if not record:
             rows += [
@@ -516,14 +547,16 @@ class LiveService:
         missing = [data.note or f"Data {league} belum dimuat." for league in self.settings.leagues
                    if not (data := self.history.load(league)).matches]
         account = self.account()
+        champions = [self.champion(key) for key, cfg in self.settings.leagues.items() if cfg.cup]
         return {"rows": rows, "odds_needed": odds_needed, "skipped": skipped, "errors": errors,
+                "champions": [c for c in champions if c["teams"]],
                 "info": {"generated_at": now, "bankroll": account["bankroll"], "note": " ".join(missing) or None}}
 
     def export_picks(self, target, days: float = 2, record: bool = True) -> dict:
         """Tulis daftar pilihan ke `target` (path atau berkas biner)."""
         data = self.picks(days, record)
         write_picks_workbook(target, data["rows"], data["odds_needed"], data["skipped"], data["info"],
-                             self.settings.app.timezone)
+                             self.settings.app.timezone, data["champions"])
         return {"picks": len(data["rows"]), "total_stake": sum(r["stake"] for r in data["rows"]),
                 "odds_needed": len(data["odds_needed"]), "skipped": len(data["skipped"]),
                 "errors": data["errors"]}
@@ -542,6 +575,40 @@ class LiveService:
             except (KeyError, ValueError, TypeError) as exc:
                 errors.append(f"{row['match_id']}: {exc}")
         return {"imported": imported, "errors": errors}
+
+    # ================================================================ juara turnamen
+    def champion(self, league: str = "UCL", simulations: int = 20_000) -> dict:
+        """Peluang tiap klub menjadi juara dan odds wajarnya (1 / peluang), dari simulasi sisa turnamen."""
+        cfg = self.league(league)
+        if not cfg.cup:
+            raise ValueError("Prediksi juara hanya tersedia untuk Liga Champions.")
+        now = self.now()
+        data = self.history.load(league)
+        year = season_start_year(cfg.sport, now)
+        result = {"league": league, "name": cfg.name, "season": f"{year}/{(year + 1) % 100:02d}",
+                  "generated_at": _iso(now), "simulations": simulations, "stage": "league", "stage_label": None,
+                  "next_kickoff": None, "champion": None, "note": data.note, "teams": []}
+        try:
+            season = read_season(data.matches, year)
+            model = self.model_for(league)
+        except ValueError as exc:
+            return {**result, "note": str(exc)}
+        if model is None:
+            return {**result, "note": f"Riwayat hasil {cfg.name} belum dimuat. Muat data liganya dulu."}
+        key = (self._models[league][0], data.updated_at, simulations)
+        cached = self._champions.get(league)
+        if cached and cached[0] == key:
+            return cached[1]
+        stage, label = season.stage()
+        ahead = [m.kickoff for m in season.league + season.knockout if not m.finished and m.kickoff > now]
+        teams = [{**row, "history_matches": model.team_matches(row["team"])}
+                 for row in forecast(model, season, simulations)]
+        result.update(stage=stage, stage_label=label, next_kickoff=_iso(min(ahead, default=None)),
+                      champion=season.champion, teams=teams)
+        self._champions[league] = (key, result)
+        log.info("prediksi juara", extra={"league": league, "stage": stage, "favorite": teams[0]["team"],
+                                          "p_title": round(teams[0]["p_title"], 4)})
+        return result
 
     # ================================================================ akun
     def account(self) -> dict:
@@ -608,7 +675,8 @@ class LiveService:
                 continue
             same = [m for m in self.history.load(bet.league).matches
                     if slug(m.home_team) == slug(bet.home_team) and slug(m.away_team) == slug(bet.away_team)
-                    and season_start_year(m.sport, m.kickoff) == season_start_year(m.sport, bet.kickoff)]
+                    and self._period(bet.league, m.sport, m.kickoff)
+                    == self._period(bet.league, m.sport, bet.kickoff)]
             if not same or any(abs(m.kickoff - bet.kickoff) <= m.sport.fixture_tolerance for m in same):
                 continue
             row = self.ledger.void_bet(bet.id, self.now(), f"laga dijadwal ulang ke {same[-1].kickoff:%d-%m-%Y}")
@@ -629,12 +697,12 @@ class LiveService:
             bets = [b for b in due if b.league == league]
             results: list[Match] = []
             try:
-                results = [m for m in self.history.refresh(league).matches if m.finished]
+                results = [m for m in self.history.refresh(league, strength=False).matches if m.finished]
             except (SourceError, KeyError, ValueError) as exc:
                 errors.append(f"{league}: {exc}")
                 results = [m for m in self.history.load(league).matches if m.finished]
-            missing = [b for b in bets if not find_match(results, b.home_team, b.away_team, b.kickoff)]
-            if missing:
+            if any(self._final_after_90(league, b) for b in bets
+                   if not find_match(results, b.home_team, b.away_team, b.kickoff)):
                 results += self._api_scores(league, errors)
             for bet in bets:
                 found = find_match(results, bet.home_team, bet.away_team, bet.kickoff)
@@ -650,6 +718,10 @@ class LiveService:
         account = self.account()
         return {"checked": len(due), "settled": settled, "still_pending": account["summary"]["pending"],
                 "errors": errors, "account": account}
+
+    def _final_after_90(self, league: str, match: Match | DecisionRow) -> bool:
+        """Babak gugur piala bisa berlanjut ke perpanjangan waktu, dan The Odds API tidak memisahkan golnya."""
+        return self._period(league, Sport(match.sport), match.kickoff) > 0
 
     @staticmethod
     def _bet_match(bet: DecisionRow, home_score=None, away_score=None) -> Match:
@@ -667,8 +739,8 @@ class LiveService:
         except (SourceError, ValueError, KeyError, TypeError) as exc:
             errors.append(f"{league} (The Odds API): {exc}")
             return []
-        matches = [make_match(league, cfg.sport, e.kickoff, e.home, e.away, e.home_score, e.away_score)
-                   for e in events]
+        matches = [m for e in events if self._final_after_90(
+            league, m := make_match(league, cfg.sport, e.kickoff, e.home, e.away, e.home_score, e.away_score))]
         for match in matches:
             self.history.record_result(match)
         return matches
@@ -678,7 +750,7 @@ class LiveService:
         bet = next((b for b in bets if b.match_id == match_id), None)
         match = self._bet_match(bet) if bet else self.get_match(match_id)
         if bet is None:  # taruhan bisa tercatat dengan id laga dari sumber lain
-            bet = self._existing_bet(bets, match_id, match.sport, match.home_team, match.away_team, match.kickoff)
+            bet = self._existing_bet(bets, match)
         if match.kickoff > self.now():
             raise ValueError("Laga belum dimulai.")
         if match.sport is Sport.BASKETBALL and home_score == away_score:

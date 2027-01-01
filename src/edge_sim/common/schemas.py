@@ -44,8 +44,10 @@ class Match(BaseModel):
     kickoff: datetime
     home_team: str
     away_team: str
-    home_score: int | None = Field(None, ge=0)
+    home_score: int | None = Field(None, ge=0)  # skor 90 menit, sama seperti pasar 1X2
     away_score: int | None = Field(None, ge=0)
+    winner: Literal["home", "away"] | None = None  # yang lolos bila duel berlanjut ke perpanjangan waktu atau penalti
+    neutral: bool = False  # tempat netral (final)
 
     @field_validator("kickoff")
     @classmethod

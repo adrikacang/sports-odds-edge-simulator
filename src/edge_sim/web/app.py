@@ -69,7 +69,7 @@ class RiskSimRequest(BaseModel):
     p_true: float = Field(0.47, ge=0.001, le=0.999)
     n_bets: int = Field(500, ge=10, le=5000)
     bets_per_day: int = Field(3, ge=1, le=20)
-    initial_bankroll: float = Field(10_000_000, gt=0, le=1e13)
+    initial_bankroll: float | None = Field(None, gt=0, le=1e13)  # None: modal awal di config.yaml
     paths: int = Field(2000, ge=100, le=5000)
     seed: int = Field(1, ge=0, le=2**31)
 
@@ -111,6 +111,10 @@ def create_app(service: LiveService | None = None) -> FastAPI:
     @app.get("/api/matches")
     def matches(league: str, days: float = 7):
         return get().upcoming(league, min(max(days, 0.1), 30))
+
+    @app.get("/api/champion")
+    def champion(league: str = "UCL"):
+        return get().champion(league)
 
     @app.post("/api/odds")
     def odds(body: OddsRequest):
@@ -158,7 +162,9 @@ def create_app(service: LiveService | None = None) -> FastAPI:
 
     @app.post("/api/risk-sim")
     def risk_sim(body: RiskSimRequest):
-        return run_risk_simulation(get().settings.risk, **body.model_dump())
+        settings = get().settings
+        bankroll = body.initial_bankroll or settings.app.initial_bankroll
+        return run_risk_simulation(settings.risk, **body.model_dump() | {"initial_bankroll": bankroll})
 
     return app
 

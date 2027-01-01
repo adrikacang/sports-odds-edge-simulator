@@ -2,7 +2,7 @@
 app:
   mode: simulation            # satu-satunya mode yang didukung
   timezone: Asia/Jakarta      # batas "hari" untuk eksposur dan stop-loss harian
-  initial_bankroll: 10000000  # modal virtual
+  initial_bankroll: 100000    # modal virtual
   currency: IDR
   data_dir: data
   log_level: INFO
@@ -13,6 +13,7 @@ leagues:
     sport: soccer
     odds_api_key: soccer_epl
     thesportsdb_id: 4328
+    country: ENG
     openfootball: en.1          # riwayat musim lalu (CC0) dan cadangan jadwal
     fpl: true                   # data cedera terstruktur (tanpa LLM)
     history_seasons: [2024, 2025, 2026]
@@ -36,6 +37,7 @@ leagues:
     sport: soccer
     odds_api_key: soccer_spain_la_liga
     thesportsdb_id: 4335
+    country: ESP
     openfootball: es.1
     openfootball_timezone: Europe/Madrid
     history_seasons: [2024, 2025, 2026]
@@ -60,6 +62,41 @@ leagues:
     rss:
       - https://www.espn.com/espn/rss/nba/news
       - https://sports.yahoo.com/nba/rss/
+  UCL:
+    name: UEFA Champions League
+    sport: soccer
+    odds_api_key: soccer_uefa_champs_league
+    thesportsdb_id: 4480
+    cup: true                   # ada babak gugur; 1X2 dinilai dari skor 90 menit
+    openfootball_cup: [cl, clq] # musim lalu: babak utama dan kualifikasi
+    openfootball_timezone: Europe/Paris
+    # Kekuatan klub diukur dari liga domestik masing-masing plus laga antarnegara (model antarliga).
+    strength_leagues: [EPL, LALIGA, SERIEA, BUNDESLIGA, LIGUE1, PRIMEIRA, EREDIVISIE, BELGIA, TURKI, UEL, UECL]
+    history_seasons: [2024, 2025, 2026]
+    rss:
+      - https://feeds.bbci.co.uk/sport/football/champions-league/rss.xml
+      - https://www.theguardian.com/football/championsleague/rss
+
+# Hanya hasil laganya yang dipakai, untuk mengukur kekuatan klub Liga Champions. Tidak ada odds dan tidak ada taruhan.
+support_leagues:
+  SERIEA: {name: Serie A, sport: soccer, country: ITA, thesportsdb_id: 4332, openfootball: it.1,
+           openfootball_timezone: Europe/Rome, history_seasons: [2024, 2025, 2026]}
+  BUNDESLIGA: {name: Bundesliga, sport: soccer, country: GER, thesportsdb_id: 4331, openfootball: de.1,
+               openfootball_timezone: Europe/Berlin, history_seasons: [2024, 2025, 2026]}
+  LIGUE1: {name: Ligue 1, sport: soccer, country: FRA, thesportsdb_id: 4334, openfootball: fr.1,
+           openfootball_timezone: Europe/Paris, history_seasons: [2024, 2025, 2026]}
+  PRIMEIRA: {name: Liga Portugal, sport: soccer, country: POR, thesportsdb_id: 4344, openfootball: pt.1,
+             openfootball_timezone: Europe/Lisbon, history_seasons: [2024, 2025, 2026]}
+  EREDIVISIE: {name: Eredivisie, sport: soccer, country: NED, thesportsdb_id: 4337, openfootball: nl.1,
+               openfootball_timezone: Europe/Amsterdam, history_seasons: [2024, 2025, 2026]}
+  BELGIA: {name: Liga Belgia, sport: soccer, country: BEL, thesportsdb_id: 4338, openfootball: be.1,
+           openfootball_timezone: Europe/Brussels, history_seasons: [2024, 2025, 2026]}
+  TURKI: {name: Liga Turki, sport: soccer, country: TUR, thesportsdb_id: 4339, openfootball: tr.1,
+          openfootball_timezone: Europe/Istanbul, history_seasons: [2024, 2025, 2026]}
+  UEL: {name: UEFA Europa League, sport: soccer, cup: true, thesportsdb_id: 4481, openfootball_cup: [el, elq],
+        openfootball_timezone: Europe/Paris, history_seasons: [2024, 2025, 2026]}
+  UECL: {name: UEFA Conference League, sport: soccer, cup: true, thesportsdb_id: 5071, openfootball_cup: [conf, confq],
+         openfootball_timezone: Europe/Paris, history_seasons: [2024, 2025, 2026]}
 
 odds:
   margin_method: shin          # shin | proportional
@@ -87,6 +124,8 @@ model:
   elo_soccer: {k: 20, home_advantage: 60, season_regression: 0.2, offseason_days: 60, use_margin: false}
   elo_basketball: {k: 16, home_advantage: 80, season_regression: 0.25, offseason_days: 90, use_margin: true}
   poisson: {half_life_days: 240, prior_matches: 4, max_goals: 10, dixon_coles: true}
+  # Liga Champions: kekuatan negara + selisih klub terhadap negaranya. Disetel pada musim 2007-2010 (lihat docs).
+  cross_league: {half_life_days: 400, team_sd: 0.25, country_sd: 0.6, european_weight: 1.0, max_goals: 10, dixon_coles: true}
   logistic: {l2: 1.0, iterations: 300}
 
 news_adjustment:
@@ -101,7 +140,7 @@ risk:
   max_stake_pct: 0.02
   max_daily_exposure_pct: 0.06
   daily_stop_loss_pct: 0.05
-  min_stake: 10000
+  min_stake: 100               # 0,1% modal; sesuaikan bila initial_bankroll diubah
   stake_rounding: 100
   max_odds: null               # mis. 6.0 untuk menghindari longshot
 

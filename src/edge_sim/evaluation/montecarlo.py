@@ -62,12 +62,12 @@ def simulate_paths(
 def run_risk_simulation(
     risk: RiskCfg,
     *,
+    initial_bankroll: float,
     odds: float = 2.1,
     p_model: float = 0.52,
     p_true: float = 0.47,
     n_bets: int = 500,
     bets_per_day: int = 3,
-    initial_bankroll: float = 10_000_000,
     paths: int = 2000,
     seed: int = 1,
 ) -> dict:

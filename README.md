@@ -1,6 +1,6 @@
 # Sports Odds Edge Simulator
 
-Simulator untuk belajar dan meneliti apakah sebuah model bisa menemukan "edge" terhadap odds bandar pada EPL, EFL Championship, La Liga, Super League Indonesia, dan NBA.
+Simulator untuk belajar dan meneliti apakah sebuah model bisa menemukan "edge" terhadap odds bandar pada EPL, EFL Championship, La Liga, Super League Indonesia, NBA, dan Liga Champions UEFA. Untuk Liga Champions ada juga prediksi juara beserta odds wajarnya.
 
 **Mode simulasi saja.** Semua uang adalah modal virtual. Aplikasi tidak pernah memasang taruhan ke bandar mana pun. Pada uji data nyata, model bawaan **rugi** (lihat di bawah), jadi keluarannya bukan saran untuk bertaruh uang asli.
 
@@ -14,6 +14,7 @@ Penjelasan rumus (margin, Elo, Poisson + Dixon-Coles, regresi logistik, edge, Ke
 | Championship 2005-2015, 5.198 laga | Poisson | -9,3% | 0,640 / 0,632 |
 | La Liga 2005-2015, 3.558 laga | Poisson | -28,3% | 0,588 / 0,572 |
 | NBA 2011-2022, 13.819 laga | Elo | -6,7% | 0,431 / 0,409 |
+| Liga Champions 2007-2015, 1.000 laga | Poisson antarliga | -13,6% (stake datar) | 0,549 / 0,537 |
 
 Brier lebih kecil lebih baik. Tidak ada bukti edge: selisih model terhadap pasar yang tampak seperti edge ternyata kesalahan model. Rincian, sumber data, dan keterbatasannya ada di [docs/validasi-data-asli.md](docs/validasi-data-asli.md).
 
@@ -31,13 +32,14 @@ Keluaran utama aplikasi adalah file Excel berisi tim yang dipilih dan jumlah tar
 
 Penyiapan (`siapkan.bat` / `siapkan.sh`) dipanggil otomatis: membuat `.venv`, memasang paket, dan menyalin `.env.example` ke `.env`.
 
-`buat_excel` memperbarui data liga sendiri bila kosong atau lebih dari 12 jam. Di PC baru, pemuatan pertama sekitar 15 menit karena TheSportsDB membatasi laju permintaan; progresnya tersimpan bila terputus. NBA butuh `BALLDONTLIE_API_KEY` gratis di `.env`, atau berkas `data/history/NBA.csv`.
+`buat_excel` memperbarui data liga sendiri bila kosong atau lebih dari 12 jam. Di PC baru, pemuatan pertama sekitar 35 menit karena TheSportsDB membatasi laju permintaan (sekitar 20 menit di antaranya untuk Liga Champions dan liga pendukungnya); progresnya tersimpan bila terputus. NBA butuh `BALLDONTLIE_API_KEY` gratis di `.env`, atau berkas `data/history/NBA.csv`.
 
-Excel terbuka otomatis dan tersimpan di `data/picks/daftar-taruhan-virtual-<tanggal-jam>.xlsx` dengan tiga lembar:
+Excel terbuka otomatis dan tersimpan di `data/picks/daftar-taruhan-virtual-<tanggal-jam>.xlsx` dengan empat lembar:
 
 | Lembar | Isi |
 |---|---|
 | `Pilihan` | Kickoff (WIB), tim yang dipilih, jumlah virtual (Rp), odds, potensi untung, peluang model, edge, status, alasan |
+| `Juara UCL` | Peluang juara tiap klub Liga Champions dan odds wajarnya; isi odds juara dari bandar di kolom kuning untuk melihat edge-nya |
 | `Isi Odds` | Laga yang belum punya odds (atau odds-nya kedaluwarsa); isi kolom kuning |
 | `Dilewati` | Laga yang tidak masuk daftar beserta alasannya |
 
@@ -59,9 +61,27 @@ Opsi `picks`:
 | `--no-record` | Hanya usulan; taruhan virtual tidak dicatat |
 | `--open` | Buka Excel setelah dibuat |
 
-**Perhatikan:** tanpa `--no-record`, pilihan langsung dicatat sebagai taruhan virtual di ledger (status `dicatat`). Daftar yang kosong adalah hasil yang wajar: tidak ada laga yang lolos aturan (edge minimal 4%, confidence minimal 0,6, dan batas risiko).
+**Perhatikan:** tanpa `--no-record`, pilihan langsung dicatat sebagai taruhan virtual di ledger (status `dicatat`, lalu `menunggu hasil` setelah laga mulai). Daftar yang kosong adalah hasil yang wajar: tidak ada laga yang lolos aturan (edge minimal 4%, confidence minimal 0,6, dan batas risiko).
+
+**Mengganti modal awal** (sekarang Rp100.000): ubah `initial_bankroll` dan `min_stake` di `config.yaml`, buka ulang dashboard, lalu pilih **Reset akun** di tab Cek Skor. Stake terbesar hanya 2% modal, jadi `min_stake` harus jauh di bawahnya (sekarang Rp100); bila tidak, semua taruhan dilewati. Akun lama diarsipkan, tidak dihapus.
 
 Lihat contoh formatnya di [contoh/contoh-daftar-taruhan-virtual.xlsx](contoh/contoh-daftar-taruhan-virtual.xlsx) (data sintetis, tim dan odds fiktif; dibuat oleh `scripts/make_example_excel.py`). Dari web, file yang sama bisa diunduh di `http://127.0.0.1:8000/api/picks.xlsx?days=2`; unduhan ini tidak mencatat apa pun.
+
+## Liga Champions dan prediksi juara
+
+```powershell
+.\.venv\Scripts\python.exe -m edge_sim champion          # 15 favorit; tambah --all untuk 36 klub
+```
+
+Hasil yang sama ada di tab **Juara UCL** pada dashboard dan di lembar `Juara UCL` pada Excel.
+
+- **Model antarliga.** Laga domestik hanya membandingkan klub senegara. Karena itu Liga Champions memakai model Poisson tersendiri: kekuatan negara ditambah selisih klub terhadap negaranya, dilatih dengan hasil sembilan liga domestik dan tiga kompetisi UEFA (`strength_leagues` di `config.yaml`).
+- **Simulasi.** 20.000 skenario sisa turnamen menurut [peraturan UEFA 2026/27](https://documents.uefa.com/r/Regulations-of-the-UEFA-Champions-League-2026/27): sisa fase liga, playoff, bagan tetap, dua leg, perpanjangan waktu, penalti, dan final di tempat netral. Hasil dan undian yang sudah ada dipakai apa adanya.
+- **Odds wajar** = 1 / peluang juara. The Odds API tidak menyediakan odds juara untuk kompetisi ini, jadi pembandingnya diisi manual di kolom kuning Excel.
+- **Skor 90 menit.** Pasar 1X2 dinilai pada menit ke-90. Saat mengisi skor babak gugur secara manual, jangan masukkan gol perpanjangan waktu atau penalti.
+- **Yang tidak diperhitungkan:** cedera, transfer, dan rotasi pemain. Sisi bagan perempat final diacak sampai jadwalnya diketahui, dan adu penalti dianggap 50:50.
+
+Liga pendukung disegarkan tiap 3 hari. Hapus blok `UCL` di `config.yaml` bila Anda tidak memerlukannya.
 
 ## Instalasi manual
 
@@ -94,7 +114,7 @@ Alternatif tanpa memasang paket: `pip install -r requirements.txt`, lalu set `PY
 .\.venv\Scripts\python.exe -m edge_sim web --port 8080
 ```
 
-Dashboard memiliki tab **Ringkasan**, **Simulasi** (backtest), **Laga Mendatang** (muat data, berita, odds, taruhan virtual), **Cek Skor** (skor, closing odds, akun, ekspor CSV), dan **Risiko**. Kontrak API ada di [docs/web-api.md](docs/web-api.md), dokumentasi interaktif di `/docs`.
+Dashboard memiliki tab **Ringkasan**, **Simulasi** (backtest), **Laga Mendatang** (muat data, berita, odds, taruhan virtual), **Juara UCL** (prediksi juara Liga Champions), **Cek Skor** (skor, closing odds, akun, ekspor CSV), dan **Risiko**. Kontrak API ada di [docs/web-api.md](docs/web-api.md), dokumentasi interaktif di `/docs`.
 
 Dashboard dibuat dengan React. Sumbernya di `frontend/`, dan hasil build sudah ikut di `src/edge_sim/web/static`, jadi Node.js tidak diperlukan untuk menjalankan aplikasi. Untuk membangun ulang (Node 20.19+ atau 22.12+):
 
@@ -123,7 +143,7 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/risk-sim -ContentType "
 
 Opsi: `--dataset`, `--leagues`, `--soccer-model poisson|elo|logistic`, `--basketball-model elo|logistic`, `--bankroll`, `--no-news`, `--start`, `--end` (format `YYYY-MM-DD`). Hasil (`report.md`, `summary.json`, `bets.csv`, `bankroll.png`, `calibration.png`) ada di `data/runs/bt-<tanggal-jam>/`.
 
-Dataset `sample` bersifat **sintetis** (liga `EPL-SIM`, `ISL-SIM`, `NBA-SIM`). Hasilnya hanya menguji bahwa mekanismenya bekerja, bukan bukti edge. Pada konfigurasi default, ROI-nya negatif (sekitar -9,6%) dan vonisnya "belum ada bukti edge".
+Dataset `sample` bersifat **sintetis** (liga `EPL-SIM`, `ISL-SIM`, `NBA-SIM`). Hasilnya hanya menguji bahwa mekanismenya bekerja, bukan bukti edge. Pada konfigurasi default, ROI-nya negatif (sekitar -9,3%) dan vonisnya "belum ada bukti edge".
 
 - Buat ulang data contoh (menimpa `data/sample`): `python -m edge_sim sample-data --seed 2027`.
 - Dataset sendiri: taruh di `data/datasets/<nama>/`, lalu `backtest --dataset <nama>`.
@@ -138,9 +158,9 @@ Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat. Cara 
 
 | Variabel | Kegunaan |
 |---|---|
-| `ODDS_API_KEY` | [The Odds API](https://the-odds-api.com/): odds dan skor EPL, Championship, La Liga, serta NBA |
+| `ODDS_API_KEY` | [The Odds API](https://the-odds-api.com/): odds dan skor EPL, Championship, La Liga, NBA, serta Liga Champions |
 | `BALLDONTLIE_API_KEY` | [balldontlie](https://www.balldontlie.io/): riwayat NBA |
-| `THESPORTSDB_KEY` | Opsional untuk Championship, La Liga, dan Super League; kosong = kunci publik `123` |
+| `THESPORTSDB_KEY` | Opsional untuk Championship, La Liga, Super League, dan Liga Champions; kosong = kunci publik `123` |
 | `POSTGRES_PASSWORD` | Wajib hanya untuk Docker (huruf dan angka saja) |
 | `DOCKER_OLLAMA_URL` | Docker memakai Ollama di PC: `http://host.docker.internal:11434` |
 | `APIFY_TOKEN` | Hanya bila memakai adapter Apify (atur juga `odds.apify.<LIGA>` di `config.yaml`; pakai `odds_format: american` bila actor mengirim +145 / -175) |
@@ -150,7 +170,7 @@ Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat. Cara 
 
 ## Alur paper trading
 
-1. **Muat data liga:** `python -m edge_sim refresh [--league EPL|CHAMPIONSHIP|LALIGA|ISL|NBA]` atau tombol di web. Model butuh minimal 60 laga selesai; tim yang belum dikenal tidak dinilai.
+1. **Muat data liga:** `python -m edge_sim refresh [--league EPL|CHAMPIONSHIP|LALIGA|ISL|NBA|UCL]` atau tombol di web. Model butuh minimal 60 laga selesai; tim yang belum dikenal tidak dinilai.
 2. **Isi odds:** otomatis (The Odds API) atau manual (lembar `Isi Odds` atau form web). Odds manual ditolak bila total peluang tersiratnya di luar 95%-130%, dan tidak bisa diisi setelah kickoff. Odds lebih tua dari 24 jam tidak dipakai.
 3. **Pasang virtual:** `python -m edge_sim picks` atau tombol "Pasang taruhan virtual". Jumlah ditentukan mesin risiko, satu taruhan per laga.
 4. **Closing odds** (sebelum kickoff, untuk menghitung CLV): `python -m edge_sim closing --window 90` atau "Ambil closing odds". Tanpa penyedia odds, isi manual lewat API saat web berjalan:
@@ -183,6 +203,8 @@ Riwayat di-cache di `data/history/<LIGA>.json`. Bila sumber gagal, Anda bisa men
 | La Liga (`LALIGA`) | openfootball (musim lalu) + TheSportsDB liga 4335 (musim berjalan) | The Odds API atau manual | Batas laju TheSportsDB; berita berbahasa Inggris saja |
 | Super League (`ISL`) | TheSportsDB (liga 4790) | Manual (tidak ada di The Odds API) atau Apify | Batas laju TheSportsDB |
 | NBA | balldontlie (wajib `BALLDONTLIE_API_KEY`, gratis) atau CSV | The Odds API atau manual | 5 permintaan/menit; pemuatan pertama lambat |
+| Liga Champions (`UCL`) | openfootball [`champions-league`](https://github.com/openfootball/champions-league) (CC0, musim lalu) + TheSportsDB liga 4480 (musim berjalan) | The Odds API atau manual (1X2 per laga); odds juara manual | Skor babak gugur diubah ke menit ke-90; bila tidak bisa dipastikan, isi manual |
+| Liga pendukung UCL | openfootball (musim lalu) + TheSportsDB (musim berjalan): Serie A, Bundesliga, Ligue 1, Portugal, Belanda, Belgia, Turki, Liga Europa, Liga Konferensi | Tidak ada | Hanya untuk mengukur kekuatan klub |
 
 TheSportsDB menulis batas 30 permintaan per menit, tetapi pada 1 Januari 2027 permintaan ke-13 dalam semenit sudah ditolak selama 2 menit. Karena itu aplikasi meminta tiap 5,5 detik dan hanya memperbarui ronde yang dekat setiap hari. Laga yang ditunda tidak ditampilkan sampai sumbernya memberi tanggal baru.
 
@@ -313,7 +335,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 200 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 272 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 
@@ -340,7 +362,7 @@ Log ada di folder `logs/`.
 
 Jangan anggap hal berikut sudah terbukti bekerja:
 
-- Panggilan nyata ke balldontlie dan adapter Apify, serta skor dan closing odds dari The Odds API. Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga cocok dengan jadwal, 1 kredit per liga.
+- Panggilan nyata ke balldontlie dan adapter Apify, serta skor dari The Odds API. Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga serta 18 dari 18 laga Liga Champions cocok dengan jadwal, dan closing odds enam laga Championship tersimpan. Biayanya 1 kredit per liga.
 - LLM nyata: Ollama di PC ini maupun API kompatibel OpenAI.
 - Menjalankan kontainer di PC ini, termasuk Postgres dan bagian akhir `jalankan_n8n.bat` (menunggu layanan siap, memasang workflow). Image sudah terunduh dan terbangun, tetapi kontainer baru bisa menyala setelah Windows di-restart. Kedua workflow n8n sudah lulus impor dan eksekusi di n8n 3.7.9 (Docker, Linux) terhadap layanan tiruan. Langkah-langkahnya juga sudah diuji terhadap layanan asli tanpa n8n (`tests/test_n8n_flow.py`). Gabungan keduanya di Docker belum pernah dijalankan.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.

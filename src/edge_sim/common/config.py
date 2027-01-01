@@ -10,7 +10,7 @@ from typing import Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .schemas import Sport
 
@@ -22,7 +22,7 @@ class _Strict(BaseModel):
 class AppCfg(_Strict):
     mode: Literal["simulation"] = "simulation"
     timezone: str = "Asia/Jakarta"
-    initial_bankroll: float = Field(10_000_000, gt=0)
+    initial_bankroll: float = Field(100_000, gt=0)
     currency: str = "IDR"
     data_dir: str = "data"
     log_level: str = "INFO"
@@ -35,8 +35,12 @@ class LeagueCfg(_Strict):
     thesportsdb_id: int | None = None
     openfootball: str | None = None
     openfootball_timezone: str = "Europe/London"  # jam di openfootball adalah waktu setempat
+    openfootball_cup: list[str] = Field(default_factory=list)  # berkas di openfootball/champions-league, mis. [cl, clq]
     balldontlie: bool = False
     fpl: bool = False
+    cup: bool = False                 # ada babak gugur: pasangan bisa bertemu lagi, dan 1X2 dinilai dari skor 90 menit
+    country: str | None = None        # negara klub liga domestik ini, untuk model antarliga
+    strength_leagues: list[str] = Field(default_factory=list)  # liga lain untuk mengukur kekuatan klub (model antarliga)
     history_seasons: list[int] = Field(default_factory=lambda: [2025, 2026])
     rss: list[str] = Field(default_factory=list)
 
@@ -85,6 +89,17 @@ class PoissonCfg(_Strict):
     dixon_coles: bool = True
 
 
+class CrossLeagueCfg(_Strict):
+    """Model kompetisi Eropa: kekuatan negara + selisih klub terhadap negaranya."""
+
+    half_life_days: float = Field(400, gt=0)
+    team_sd: float = Field(0.25, gt=0)       # sebaran klub di dalam satu negara (skala log gol)
+    country_sd: float = Field(0.6, gt=0)     # sebaran antarnegara
+    european_weight: float = Field(1.0, gt=0)
+    max_goals: int = Field(10, ge=5, le=20)
+    dixon_coles: bool = True
+
+
 class LogisticCfg(_Strict):
     l2: float = Field(1.0, ge=0)
     iterations: int = Field(300, gt=0)
@@ -108,6 +123,7 @@ class ModelCfg(_Strict):
         )
     )
     poisson: PoissonCfg = Field(default_factory=PoissonCfg)
+    cross_league: CrossLeagueCfg = Field(default_factory=CrossLeagueCfg)
     logistic: LogisticCfg = Field(default_factory=LogisticCfg)
 
 
@@ -124,7 +140,7 @@ class RiskCfg(_Strict):
     max_stake_pct: float = Field(0.02, gt=0, le=0.02)
     max_daily_exposure_pct: float = Field(0.06, gt=0, le=0.06)
     daily_stop_loss_pct: float = Field(0.05, gt=0, le=0.05)
-    min_stake: float = Field(10_000, ge=0)
+    min_stake: float = Field(100, ge=0)
     stake_rounding: float = Field(100, gt=0)
     max_odds: float | None = Field(None, gt=1)
 
@@ -161,6 +177,7 @@ class NewsCfg(_Strict):
 class Settings(_Strict):
     app: AppCfg = Field(default_factory=AppCfg)
     leagues: dict[str, LeagueCfg] = Field(default_factory=dict)
+    support_leagues: dict[str, LeagueCfg] = Field(default_factory=dict)  # hanya data hasil: tanpa odds dan taruhan
     odds: OddsCfg = Field(default_factory=OddsCfg)
     model: ModelCfg = Field(default_factory=ModelCfg)
     news_adjustment: NewsAdjustCfg = Field(default_factory=NewsAdjustCfg)
@@ -168,6 +185,19 @@ class Settings(_Strict):
     backtest: BacktestCfg = Field(default_factory=BacktestCfg)
     news: NewsCfg = Field(default_factory=NewsCfg)
     root: Path = Field(default_factory=Path.cwd)
+
+    @model_validator(mode="after")
+    def _known_strength_leagues(self):
+        known = {**self.support_leagues, **self.leagues}
+        for key, cfg in known.items():
+            missing = [name for name in cfg.strength_leagues if name not in known]
+            if missing:
+                raise ValueError(f"strength_leagues {key} tidak dikenal: {', '.join(missing)}")
+        return self
+
+    def league_cfg(self, key: str) -> LeagueCfg:
+        """Setelan liga, termasuk liga pendukung yang hasilnya hanya dipakai model."""
+        return self.leagues[key] if key in self.leagues else self.support_leagues[key]
 
     def data_path(self, *parts: str) -> Path:
         base = Path(self.app.data_dir)

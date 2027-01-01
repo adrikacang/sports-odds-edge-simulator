@@ -23,6 +23,8 @@ def make_settings(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     settings = load_settings(ROOT / "config.yaml")
     settings.app.data_dir = str(tmp_path / "data")
+    # Modal di config.yaml boleh diganti pengguna; angka di test tetap.
+    settings.app.initial_bankroll, settings.risk.min_stake = 10_000_000, 10_000
     return settings
 
 

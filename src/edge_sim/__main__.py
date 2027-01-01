@@ -30,6 +30,21 @@ def _open_file(path) -> None:
         print(f"Berkas tidak bisa dibuka otomatis ({exc}). Buka manual: {path}")
 
 
+def _print_champion(result: dict, limit: int = 15) -> None:
+    """Tabel peluang juara untuk terminal."""
+    if not result["teams"]:
+        print(result["note"])
+        return
+    print(f"{result['name']} {result['season']} (simulasi, bukan saran taruhan)")
+    print(f"{result['stage_label']}. {result['simulations']} skenario.")
+    if result["champion"]:
+        print(f"Juara: {result['champion']}")
+    print(f"{'Klub':<26}{'Peringkat':>10}{'Juara':>9}{'Odds wajar':>12}{'Final':>9}{'Semifinal':>11}")
+    for row in result["teams"][:limit]:
+        odds = "-" if row["fair_odds"] is None else f"{row['fair_odds']:.2f}"
+        print(f"{row['team']:<26}{row['rank']:>10}{row['p_title']:>9.1%}{odds:>12}{row['p_final']:>9.1%}{row['p_sf']:>11.1%}")
+
+
 def _refresh_stale(service, max_age: timedelta = timedelta(hours=12)) -> None:
     """Muat ulang riwayat yang kosong atau sudah lama, agar Excel tidak kosong di PC baru."""
     settings = service.settings
@@ -40,7 +55,8 @@ def _refresh_stale(service, max_age: timedelta = timedelta(hours=12)) -> None:
         updated = service.history.load(league).updated_at
         if updated and service.now() - updated < max_age:
             continue
-        print(f"Memperbarui data {league} (pemakaian pertama bisa beberapa menit)...", file=sys.stderr)
+        first = "sekitar 20 menit" if cfg.strength_leagues else "beberapa menit"
+        print(f"Memperbarui data {league} (pemakaian pertama bisa {first})...", file=sys.stderr)
         try:
             service.refresh_history(league)
         except Exception as exc:  # satu sumber gagal tidak menghentikan liga lain
@@ -108,6 +124,10 @@ def main(argv: list[str] | None = None) -> None:
     picks.add_argument("--odds-file", help="Excel berisi lembar 'Isi Odds' yang sudah diisi")
     picks.add_argument("--no-record", action="store_true", help="jangan catat di ledger")
     picks.add_argument("--open", action="store_true", help="buka Excel setelah dibuat")
+    champion = sub.add_parser("champion", help="peluang juara Liga Champions dan odds wajarnya")
+    champion.add_argument("--league", default="UCL")
+    champion.add_argument("--simulations", type=int, default=20_000)
+    champion.add_argument("--all", action="store_true", help="tampilkan semua 36 klub")
     args = parser.parse_args(argv)
 
     for stream in (sys.stdout, sys.stderr):
@@ -166,6 +186,8 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Excel: {path}")
             if args.open:
                 _open_file(path)
+        elif args.command == "champion":
+            _print_champion(service.champion(args.league, args.simulations), 36 if args.all else 15)
         elif args.command == "closing":
             _print(service.closing_snapshot(args.window))
         elif args.command == "check-scores":

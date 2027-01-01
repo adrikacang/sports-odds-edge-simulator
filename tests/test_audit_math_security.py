@@ -69,5 +69,5 @@ def test_monte_carlo_counts_days_where_stop_loss_triggered(tmp_path, monkeypatch
 
     risk = make_settings(tmp_path, monkeypatch).risk
     # 3 taruhan 2% kalah = -6% sehari, di atas stop-loss 5%.
-    result = run_risk_simulation(risk, odds=2.0, p_model=0.6, p_true=0.001, n_bets=30, bets_per_day=3, paths=100)
+    result = run_risk_simulation(risk, initial_bankroll=10_000_000, odds=2.0, p_model=0.6, p_true=0.001, n_bets=30, bets_per_day=3, paths=100)
     assert result["stop_loss_days_mean"] > 0

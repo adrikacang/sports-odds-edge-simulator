@@ -9,6 +9,7 @@ Tidak ada bukti bahwa Elo, Poisson, atau logistik punya edge terhadap odds pasar
 - Pada EPL (3.516 laga), Championship (5.198), dan La Liga (3.558) 2005-2015 serta NBA 2011-2022 (13.819), Brier semua model lebih buruk daripada closing line, dan interval 95% selisihnya seluruhnya di atas nol.
 - Backtest bawaan pada keempat dataset panjang merugi dan menghabiskan sekitar 95% bankroll virtual.
 - Menurut Brier periode uji, campuran model+pasar terbaik selalu bobot model 0, yaitu pasar saja.
+- Liga Champions 2007-2015 (1.000 laga) dengan model antarliga: log loss 0,930 berbanding 0,911 milik pasar, ROI stake datar -13,6%. Prediksi juaranya baru bisa diuji pada dua musim, dan favorit per 1 Januari gagal juara di keduanya.
 - Satu-satunya dataset dengan ROI positif pada backtest bawaan (EPL 2015-16, 211 laga) hasilnya tidak signifikan, CLV-nya praktis nol, dan masih cocok dengan keberuntungan.
 
 ## Data, lisensi, dan URL
@@ -302,6 +303,45 @@ EPL 2005-2015, bertaruh pada odds closing tertinggi antar bandar (118 kutipan mu
 
 CLV terhadap rata-rata closing memang positif (+8% s.d. +11%), tetapi itu akibat memilih harga terbaik, bukan keahlian model: CLV fair sekitar nol. Harga tertinggi juga belum tentu bisa diambil, dan penulis dataset melaporkan akunnya dibatasi bandar.
 
+## Liga Champions (model antarliga)
+
+### Laga 1X2, 2007-2015
+
+Seribu laga dengan odds rata-rata closing dari dataset Kaggle yang sama. Tiap tanggal diprediksi dengan model yang hanya dilatih pada laga sebelumnya. Setelan model dipilih pada 2007-2011, lalu diuji pada 2011-2015. Dua model pembanding memakai data latih yang sama.
+
+| Model | Log loss | Brier | Taruhan (stake datar) | ROI (galat baku) |
+|---|---|---|---|---|
+| Antarliga (dipakai) | 0,9304 | 0,5494 | 665 | -13,6% (6,8%) |
+| Poisson biasa | 0,9563 | 0,5668 | 785 | -12,0% (7,0%) |
+| Elo | 0,9773 | 0,5808 | 825 | -22,1% (6,6%) |
+| Pasar (closing tanpa margin) | 0,9107 | 0,5374 | - | - |
+
+| Periode, model antarliga | Log loss model / pasar | ROI (galat baku) |
+|---|---|---|
+| 2007-2011 (pemilihan setelan) | 0,9382 / 0,9302 | -10,4% (9,6%) |
+| 2011-2015 (uji) | 0,9225 / 0,8913 | -16,6% (9,6%) |
+
+Model antarliga lebih akurat daripada Elo dan Poisson biasa, tetapi tetap kalah dari pasar. Edge besar yang muncul pada laga Liga Champions karena itu lebih mungkin kesalahan model.
+
+### Prediksi juara, 2024/25 dan 2025/26
+
+Simulasi yang sama dijalankan seolah-olah pada beberapa tanggal di dua musim format baru. Juara kedua musim itu Paris Saint-Germain.
+
+| Dilihat pada | 2024/25: favorit model | PSG | 2025/26: favorit model | PSG |
+|---|---|---|---|---|
+| 1 Januari | Liverpool 28% | 1,5% | Arsenal 26% | 8,8% |
+| Fase liga selesai | Liverpool 26% | 2,9% | Arsenal 27% | 6,0% |
+| Perempat final selesai | Arsenal 37% | 19,8% | Arsenal 42% | 18,2% |
+| Menjelang final | PSG 54% | 54,0% | Arsenal 60% | 39,9% |
+
+Brier rata-rata peluang lolos ke semua babak, dilihat pada 1 Januari: 0,0749, dibanding 0,0867 bila semua klub dianggap sama kuat. Jadi model menambah informasi, tetapi dua juara terlalu sedikit untuk menilai peluang juaranya, dan model meremehkan PSG pada kedua musim.
+
+### Keterbatasan khusus
+
+- Data musim 2025/26 hanya memuat sekitar separuh laga Belgia (160) dan Turki (144), sehingga rating klub kedua negara itu lebih tidak pasti.
+- Data dimulai Juli 2024, jadi prediksi sebelum musim 2024/25 praktis tanpa riwayat dan tidak ditampilkan di tabel.
+- Odds juara historis tidak tersedia, jadi ROI taruhan juara belum pernah diuji.
+
 ## Keterbatasan
 
 - Empat dataset panjang hanya punya closing odds. Bertaruh pada harga closing adalah ujian terberat, dan rata-rata odds bukan harga satu bandar tertentu.
@@ -322,6 +362,10 @@ CLV terhadap rata-rata closing memang positif (+8% s.d. +11%), tetapi itu akibat
 .\.venv\Scripts\python.exe -m edge_sim backtest --dataset nba_2011_2022_closing --basketball-model elo
 .\.venv\Scripts\python.exe scripts\analyze_historical_odds.py
 .\.venv\Scripts\python.exe scripts\analyze_historical_odds.py --baseline
+.\.venv\Scripts\python.exe scripts\validate_ucl.py
+.\.venv\Scripts\python.exe scripts\validate_champion.py
 ```
+
+`validate_ucl.py` berjalan sekitar 6 menit. `validate_champion.py` butuh data `edge_sim refresh --league UCL`.
 
 Keluaran lengkap analisis tambahan: `data/datasets/_analysis/hasil.md` dan `hasil.json`.

@@ -8,7 +8,7 @@ from edge_sim.common.config import RiskCfg
 from edge_sim.decision.engine import DecisionEngine
 from edge_sim.decision.risk import DayState, size_stake
 
-CFG = RiskCfg()
+CFG = RiskCfg(min_stake=10_000)
 BANK = 10_000_000
 
 

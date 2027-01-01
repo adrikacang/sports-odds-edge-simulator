@@ -18,7 +18,7 @@ const FIELDS = [
 export default function Risk({ status }) {
   const [form, setForm] = useState({
     odds: '2.1', p_model: '52', p_true: '47', n_bets: '500', bets_per_day: '3',
-    initial_bankroll: String(status.initial_bankroll || 10000000), paths: '2000', seed: '1',
+    initial_bankroll: String(status.initial_bankroll || 100000), paths: '2000', seed: '1',
   });
   const [result, setResult] = useState(null);
   const task = useTask();

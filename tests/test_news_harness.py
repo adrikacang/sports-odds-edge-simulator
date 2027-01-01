@@ -90,10 +90,17 @@ def test_filter_keeps_relevant_and_caps_chars():
     ("Atlético Madrid", "Atletico injury news before the derby"),   # media Inggris menulis tanpa aksen
     ("Málaga", "Malaga striker ruled out"),
     ("Queens Park Rangers", "QPR defender suspended"),
+    ("Paris Saint-Germain", "Paris St-Germain winger ruled out"),
+    ("Bodø/Glimt", "Bodo/Glimt striker suspended"),
 ])
 def test_filter_knows_short_names_of_new_leagues(team, title):
     items = parse_feed(rss((title, "Detail", 0), ("Villarreal injury list", "Detail", 0)))
     assert [a.title for a in relevant_articles(items, team, NOW)] == [title]
+
+
+def test_inter_milan_news_is_not_mixed_with_inter_miami():
+    items = parse_feed(rss(("Inter Miami injury latest", "Detail", 0), ("Inter Milan injury latest", "Detail", 0)))
+    assert [a.title for a in relevant_articles(items, "Inter Milan", NOW)] == ["Inter Milan injury latest"]
 
 
 def fpl_data():

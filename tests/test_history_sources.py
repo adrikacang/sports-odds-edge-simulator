@@ -8,14 +8,33 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from audit_helpers import NOW, make_settings
+from edge_sim.common.schemas import Sport
 from edge_sim.common.teams import canonical_team
-from edge_sim.data_sources.history import HistoryStore
+from edge_sim.data_sources.history import HistoryStore, make_match, merge_matches
 from edge_sim.data_sources.http import SourceError
 
 
 class Reply:
     def __init__(self, text):
         self.text = text
+
+
+def test_match_listed_twice_with_swapped_hosts_is_kept_once():
+    """Kasus nyata di TheSportsDB (Super League 2025/26): satu laga tercatat sebagai A v B dan B v A."""
+    def listed(day, home, away, *score):
+        return make_match("ISL", Sport.SOCCER, datetime(*day, 12, tzinfo=timezone.utc), home, away, *score)
+
+    august, february = (2025, 8, 22), (2026, 2, 7)
+    merged = merge_matches([
+        listed(august, "Persik Kediri", "Dewa United Banten", 3, 1),
+        listed(august, "Dewa United Banten", "Persik Kediri", 3, 1),
+        listed(february, "Dewa United Banten", "Persik Kediri"),
+        listed(february, "Persik Kediri", "Dewa United Banten", 2, 1),
+    ])
+    assert [(m.home_team, m.home_score, m.away_score) for m in merged] == [
+        ("Dewa United Banten", 3, 1), ("Persik Kediri", 2, 1)]
+    legs = [listed((2026, 3, 1), "Persija", "Persib", 1, 0), listed((2026, 3, 4), "Persib", "Persija", 2, 2)]
+    assert merge_matches(legs) == legs, "dua leg di hari berbeda tetap dua laga"
 
 
 def test_epl_uses_openfootball_for_past_seasons_and_fpl_for_current(tmp_path, monkeypatch):

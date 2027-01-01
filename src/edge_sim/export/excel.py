@@ -1,6 +1,7 @@
 """Daftar taruhan VIRTUAL dalam Excel (.xlsx), plus lembar untuk mengisi odds manual.
 
-Lembar: "Pilihan" (tim dan jumlah), "Isi Odds" (diisi pengguna, lalu dibaca kembali), "Dilewati".
+Lembar: "Pilihan" (tim dan jumlah), "Juara UCL" (peluang juara), "Isi Odds" (diisi pengguna, lalu dibaca kembali),
+"Dilewati".
 """
 
 from __future__ import annotations
@@ -15,8 +16,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.worksheet import Worksheet
 
 PICKS_SHEET, ODDS_SHEET, SKIPPED_SHEET = "Pilihan", "Isi Odds", "Dilewati"
-DISCLAIMER = ("SIMULASI modal virtual. Pada uji data nyata model bawaan RUGI di semua liga yang diuji "
-              "(ROI EPL -14,6%, Championship -9,3%, La Liga -28,3%, NBA -6,7%) dan kalah akurat dari odds pasar. "
+DISCLAIMER = ("SIMULASI modal virtual. Pada uji data nyata model bawaan RUGI di semua kompetisi yang diuji (ROI EPL "
+              "-14,6%, Championship -9,3%, La Liga -28,3%, NBA -6,7%, Liga Champions -13,6%) dan kalah akurat dari odds pasar. "
               "Jangan dipakai bertaruh uang asli.")
 RUPIAH = '"Rp"#,##0;[Red]-"Rp"#,##0;"Rp"0'
 
@@ -82,7 +83,7 @@ def _picks_sheet(sheet: Worksheet, picks: list[dict], info: dict, tz: ZoneInfo) 
     sheet["A2"].font = Font(name="Calibri", size=11, bold=True, color="9C0006")  # hasil uji data nyata
     columns = [("No", 5), ("Kickoff (WIB)", 17), ("Liga", 16), ("Tim yang dipilih", 28),
                ("Jumlah virtual (Rp)", 16), ("Pertandingan", 40), ("Odds", 7), ("Untung bila menang", 16),
-               ("Peluang model", 10), ("Edge", 8), ("Status", 11), ("Alasan", 70)]
+               ("Peluang model", 10), ("Edge", 8), ("Status", 15), ("Alasan", 70)]
     _header(sheet, header, columns)
     first = header + 1
     formats = {2: "dd-mm-yyyy hh:mm", 5: RUPIAH, 7: "0.00", 8: RUPIAH, 9: "0.0%", 10: "0.0%"}
@@ -107,6 +108,30 @@ def _picks_sheet(sheet: Worksheet, picks: list[dict], info: dict, tz: ZoneInfo) 
     else:
         sheet.cell(first, 1, f"Tidak ada pilihan yang lolos aturan saat ini. Lihat lembar '{SKIPPED_SHEET}' "
                              f"untuk alasannya, atau isi odds di lembar '{ODDS_SHEET}'.")
+    _fit_page(sheet)
+
+
+def _champion_sheet(sheet: Worksheet, data: dict, tz: ZoneInfo) -> None:
+    """Peluang juara per klub. Kolom kuning boleh diisi odds juara dari bandar; edge dihitung rumus Excel."""
+    made = _local(datetime.fromisoformat(data["generated_at"]), tz)
+    header = _title(sheet, f"Prediksi juara {data['name']} {data['season']} (simulasi)", [
+        f"{data['stage_label']}. " + f"{data['simulations']:,}".replace(",", ".")
+        + f" skenario, dihitung {made:%d-%m-%Y %H:%M} WIB.",
+        "Odds wajar = 1 / peluang juara. Odds bandar baru menarik bila jelas lebih tinggi dari angka ini.",
+        "Kolom kuning opsional: isi odds juara dari bandar untuk melihat edge-nya. Bukan saran taruhan.",
+    ])
+    _header(sheet, header, [("Klub", 26), ("Peringkat fase liga", 11), ("Poin", 7), ("Peluang juara", 10),
+                            ("Odds wajar", 10), ("Odds bandar (isi sendiri)", 13), ("Edge", 9), ("Final", 9),
+                            ("Semifinal", 10), ("Perempat final", 10), ("16 besar", 9), ("8 besar fase liga", 10)])
+    formats = {4: "0.0%", 5: "#,##0.00", 6: "0.00", 7: "0.0%", **{column: "0.0%" for column in range(8, 13)}}
+    for row, team in enumerate(data["teams"], start=header + 1):
+        _write_row(sheet, row, [
+            team["team"], team["rank"], team["points"], team["p_title"], team["fair_odds"], None,
+            f'=IF(ISNUMBER(F{row}),D{row}*F{row}-1,"")', team["p_final"], team["p_sf"], team["p_qf"], team["p_r16"],
+            team["p_top8"],
+        ], formats, wrap={1}, formulas={7})
+        sheet.cell(row, 1).font = Font(name="Calibri", bold=True)
+        sheet.cell(row, 6).fill = _INPUT_FILL
     _fit_page(sheet)
 
 
@@ -150,13 +175,15 @@ def _skipped_sheet(sheet: Worksheet, skipped: list[dict], tz: ZoneInfo) -> None:
 
 def write_picks_workbook(
     path: Path | str, picks: list[dict], odds_needed: list[dict], skipped: list[dict], info: dict,
-    timezone_name: str = "Asia/Jakarta",
+    timezone_name: str = "Asia/Jakarta", champions: list[dict] | None = None,
 ) -> None:
     tz = ZoneInfo(timezone_name)
     book = Workbook()
     sheet = book.active
     sheet.title = PICKS_SHEET
     _picks_sheet(sheet, picks, info, tz)
+    for data in champions or []:
+        _champion_sheet(book.create_sheet(f"Juara {data['league']}"), data, tz)
     _odds_sheet(book.create_sheet(ODDS_SHEET), odds_needed, tz)
     _skipped_sheet(book.create_sheet(SKIPPED_SHEET), skipped, tz)
     if isinstance(path, (str, Path)):

@@ -74,3 +74,30 @@ export function downloadCsv(filename, columns, rows) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export const chance = (v) => (!isNum(v) ? '-' : v === 0 ? '0%' : v < 0.001 ? '<0,1%' : pct(v));
+export const fairOdds = (v) => (!isNum(v) ? '-' : v < 100 ? nf2.format(v) : nfInt.format(v));
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function leagueDataState(league) {
+  const res = await api('/api/data/status');
+  return (res.leagues && res.leagues[league]) || null;
+}
+
+/* Menunggu pemuatan data di server selesai; UCL bisa sekitar 20 menit. */
+export async function waitForLeagueData(league) {
+  const deadline = Date.now() + 45 * 60 * 1000;
+  let state = null;
+  do {
+    await sleep(2000);
+    state = await leagueDataState(league);
+  } while (state && state.state === 'running' && Date.now() < deadline);
+  if (state && state.state === 'running') throw new Error('Pemuatan data belum selesai. Coba segarkan lagi nanti.');
+  if (state && state.state === 'error') throw new Error(state.message || `Gagal memuat data ${league}.`);
+  return state;
+}
+
+export const loadingDataText = (league) => `Memuat data ${league} di latar belakang. ${league === 'UCL'
+  ? 'Pemuatan pertama bisa sekitar 20 menit karena batas permintaan sumber data.'
+  : 'Ini bisa memakan waktu beberapa saat.'} Halaman boleh dibiarkan terbuka atau ditutup, asalkan aplikasinya tetap berjalan.`;
