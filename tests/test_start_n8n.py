@@ -1,0 +1,79 @@
+"""Peluncur n8n (scripts/start_n8n.py) tanpa Docker: panggilan ke kontainer diganti tiruan."""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import subprocess
+from urllib.parse import urlsplit
+
+import pytest
+import yaml
+
+from helpers import ROOT
+
+_spec = importlib.util.spec_from_file_location("start_n8n", ROOT / "scripts" / "start_n8n.py")
+start_n8n = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(start_n8n)
+
+DAILY, MANUAL = "edgeSimDaily0001", "edgeSimManual001"
+
+
+class FakeN8n:
+    """Meniru CLI n8n di kontainer: daftar, impor (selalu nonaktif), dan publish."""
+
+    def __init__(self, present=(), active=(), broken=None):
+        self.present, self.active, self.broken, self.calls = set(present), set(active), broken, []
+
+    def __call__(self, *args, **options):
+        command, rest = args[5], args[6:]  # compose exec -T n8n n8n <perintah> ...
+        self.calls.append(command)
+        if command == self.broken:
+            return subprocess.CompletedProcess(args, 1, "", "galat tiruan")
+        if command == "import:workflow":
+            self.present.add({"daily_cron.json": DAILY, "manual_webhook.json": MANUAL}[rest[0].rsplit("/", 1)[1]])
+        if command == "publish:workflow":
+            self.active.add(rest[0].removeprefix("--id="))
+        listed = self.active if "--active=true" in rest else self.present
+        return subprocess.CompletedProcess(args, 0, "\n".join(listed) if command == "list:workflow" else "", "")
+
+
+def test_new_workflows_are_imported_then_published(monkeypatch):
+    fake = FakeN8n()
+    monkeypatch.setattr(start_n8n, "docker", fake)
+    start_n8n.install_workflows()
+    assert fake.active == {DAILY, MANUAL}
+
+
+def test_existing_workflows_are_never_overwritten(monkeypatch, capsys):
+    fake = FakeN8n(present={DAILY, MANUAL}, active={DAILY})
+    monkeypatch.setattr(start_n8n, "docker", fake)
+    start_n8n.install_workflows()
+    assert set(fake.calls) == {"list:workflow"}
+    lines = capsys.readouterr().out.splitlines()
+    assert "sudah aktif" in lines[0] and "tidak aktif" in lines[1]  # yang nonaktif dilaporkan, bukan disembunyikan
+
+
+@pytest.mark.parametrize("command", ["list:workflow", "import:workflow", "publish:workflow"])
+def test_a_failing_n8n_command_stops_with_its_message(monkeypatch, command):
+    monkeypatch.setattr(start_n8n, "docker", FakeN8n(broken=command))
+    with pytest.raises(SystemExit, match="galat tiruan"):
+        start_n8n.install_workflows()
+
+
+@pytest.mark.parametrize("text", ["A=1\nPOSTGRES_PASSWORD=\nB=2\n", "A=1\nB=2\n"])
+def test_empty_password_is_filled_once(tmp_path, text):
+    env = tmp_path / ".env"
+    env.write_text(text, encoding="utf-8")
+    assert start_n8n.ensure_password(env)
+    filled = env.read_text(encoding="utf-8")
+    assert re.search(r"(?m)^POSTGRES_PASSWORD=[A-Za-z0-9]{28}$", filled)
+    assert {"A=1", "B=2"} < set(filled.splitlines())
+    assert not start_n8n.ensure_password(env)
+    assert env.read_text(encoding="utf-8") == filled
+
+
+def test_health_checks_match_compose_ports():
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+    for name, url in start_n8n.HEALTH.items():
+        assert services[name]["ports"][0].startswith(f"127.0.0.1:{urlsplit(url).port}:")

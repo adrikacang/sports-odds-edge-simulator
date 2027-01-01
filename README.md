@@ -26,6 +26,7 @@ Keluaran utama aplikasi adalah file Excel berisi tim yang dipilih dan jumlah tar
 | Buat Excel | `buat_excel.bat` | `sh buat_excel.sh` |
 | Baca odds yang sudah diisi | seret file Excel ke `buat_excel.bat` | `sh buat_excel.sh berkas.xlsx` |
 | Dashboard web | `jalankan_web.bat` | `sh jalankan_web.sh` |
+| Penjadwal otomatis n8n (Docker) | `jalankan_n8n.bat` | `sh jalankan_n8n.sh` |
 
 Penyiapan (`siapkan.bat` / `siapkan.sh`) dipanggil otomatis: membuat `.venv`, memasang paket, dan menyalin `.env.example` ke `.env`.
 
@@ -226,14 +227,15 @@ Semua layanan memeriksa Host dan asal permintaan, dan `POST` harus `Content-Type
 
 **Ledger Docker (Postgres) terpisah dari ledger SQLite** yang dipakai `buat_excel` dan CLI. Taruhan virtual di satu sisi tidak muncul di sisi lain. Folder `data/` (riwayat, Excel) dipakai bersama.
 
-1. Salin `.env.example` ke `.env` (lewati bila sudah ada), isi `POSTGRES_PASSWORD` dengan huruf dan angka saja.
-2. Jalankan:
-   ```bash
-   docker compose up -d --build
-   ```
-3. Hentikan dengan `docker compose down` (data di volume tetap ada; `down -v` menghapusnya).
+1. Tutup `jalankan_web`, karena keduanya memakai port 8000.
+2. Jalankan `jalankan_n8n.bat` (Linux: `sh jalankan_n8n.sh`). Skrip ini mengisi `POSTGRES_PASSWORD` dengan nilai acak bila kosong, membuka Docker Desktop, menyalakan semua layanan, lalu mengimpor dan mem-publish kedua workflow. Pertama kali mengunduh sekitar 0,5 GB.
+3. Hentikan dengan `docker compose stop`. `docker compose down` juga menghapus kontainernya tetapi data tetap ada; `down -v` menghapus data.
 
-Tutup dulu `jalankan_web` sebelum langkah 2, karena keduanya memakai port 8000.
+Tanpa skrip: isi `POSTGRES_PASSWORD` di `.env` (huruf dan angka saja), lalu `docker compose up -d --build`.
+
+Di Windows, Docker Desktop dengan mesin Docker VMM [butuh fitur "Windows Hypervisor Platform" dan "Virtual Machine Platform" serta memori minimal 4 GB](https://docs.docker.com/desktop/features/vmm/). Nyalakan keduanya di "Turn Windows features on or off", lalu pilih **Update and restart**. Restart biasa bisa menunda pemasangan fiturnya.
+
+Jawab **Yes** bila Docker Desktop meminta izin berbagi folder proyek (`config.yaml`, `data`, `logs`, `reports`, `n8n\workflows`).
 
 Untuk LLM, pilih salah satu (unduhan model sekitar 4,7 GB, belum termasuk image Docker):
 
@@ -249,15 +251,21 @@ Atau pakai Ollama yang terpasang di PC dengan mengisi `DOCKER_OLLAMA_URL=http://
 
 n8n hanya untuk penjadwalan otomatis; tanpa Docker, `buat_excel` atau `python -m edge_sim daily` memakai alur yang sama. Sejak n8n 3.0, [instalasi sendiri harus berbasis Docker](https://docs.n8n.io/changelog/v30-breaking-changes).
 
-1. Buka `http://localhost:5678` dan buat akun pemilik.
-2. **Import from File**: `n8n/workflows/daily_cron.json` dan `n8n/workflows/manual_webhook.json`. Alternatif lewat terminal:
-   ```bash
-   docker compose exec n8n n8n import:workflow --separate --input=/workflows
-   ```
-3. **Publish** (aktifkan) kedua workflow.
-4. Jalankan workflow harian sekali secara manual agar riwayat laga termuat.
+1. Jalankan `jalankan_n8n.bat`. Kedua workflow langsung terpasang dan aktif; yang sudah ada tidak ditimpa.
+2. Buka `http://localhost:5678` dan buat akun pemilik (disimpan di PC Anda).
+3. Bila data liga masih kosong, jalankan workflow harian sekali secara manual.
 
-Jadwal hanya berjalan saat PC menyala dan Docker Desktop terbuka.
+Jadwal hanya berjalan saat PC menyala dan Docker Desktop terbuka. Agar terbuka otomatis, centang Docker Desktop > Settings > General > "Start Docker Desktop when you sign in to your computer".
+
+Memasang workflow tanpa skrip:
+
+```bash
+docker compose exec n8n n8n import:workflow --separate --input=/workflows
+docker compose exec n8n n8n publish:workflow --id=edgeSimDaily0001
+docker compose exec n8n n8n publish:workflow --id=edgeSimManual001
+```
+
+Setelah berkas di `n8n/workflows` diubah, jalankan lagi ketiga perintah itu. n8n yang sedang berjalan [menerapkan publish tanpa restart](https://docs.n8n.io/hosting/cli-commands/).
 
 | Workflow | Kapan | Yang dilakukan |
 |---|---|---|
@@ -304,14 +312,15 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 181 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 189 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 
 | Gejala | Solusi |
 |---|---|
 | Penyiapan pertama gagal, lalu skrip terus galat | Hapus folder `.venv`, perbaiki penyebabnya (internet, versi Python), jalankan lagi |
-| Docker menolak start: `isi POSTGRES_PASSWORD di .env` | Isi variabel itu di `.env` |
+| Docker menolak start: `isi POSTGRES_PASSWORD di .env` | Jalankan `jalankan_n8n.bat`, atau isi variabel itu di `.env` |
+| Kontainer berhenti di `Starting` (Windows) | Fitur virtualisasi belum terpasang. Nyalakan keduanya (bagian Docker), lalu **Update and restart** |
 | `No module named edge_sim` | Pasang paket (`pip install -e .`) atau set `PYTHONPATH=src` |
 | `config.yaml` tidak ditemukan | Jalankan dari folder proyek atau set `EDGE_SIM_HOME` |
 | Excel kosong | Muat data liga, isi `Isi Odds`, lihat lembar `Dilewati`; bisa juga belum ada laga dalam 2 hari (`--days 7`) |
@@ -332,7 +341,7 @@ Jangan anggap hal berikut sudah terbukti bekerja:
 
 - Panggilan nyata dengan API key (The Odds API, balldontlie, Apify).
 - LLM nyata: Ollama di PC ini maupun API kompatibel OpenAI.
-- Docker dan Postgres (konfigurasi compose sudah lolos validasi, tetapi image belum pernah dibangun). Kedua workflow n8n sudah lulus impor dan eksekusi di n8n 3.7.9 (Docker, Linux) terhadap layanan tiruan. Langkah-langkahnya juga sudah diuji terhadap layanan asli tanpa n8n (`tests/test_n8n_flow.py`). Gabungan keduanya di Docker belum pernah dijalankan.
+- Menjalankan kontainer di PC ini, termasuk Postgres dan bagian akhir `jalankan_n8n.bat` (menunggu layanan siap, memasang workflow). Image sudah terunduh dan terbangun, tetapi kontainer baru bisa menyala setelah Windows di-restart. Kedua workflow n8n sudah lulus impor dan eksekusi di n8n 3.7.9 (Docker, Linux) terhadap layanan tiruan. Langkah-langkahnya juga sudah diuji terhadap layanan asli tanpa n8n (`tests/test_n8n_flow.py`). Gabungan keduanya di Docker belum pernah dijalankan.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
 - Penjadwalan Task Scheduler/cron dan klien MCP pihak ketiga.
 - Satu siklus paper trading penuh pada laga nyata (dari odds sampai skor dan CLV).

@@ -1,11 +1,11 @@
 # Semua layanan simulasi. Port hanya dibuka di 127.0.0.1 (tidak bisa diakses dari jaringan).
-#   docker compose up -d --build                  tanpa LLM (berita liga non-FPL dilewati)
+#   jalankan_n8n.bat / jalankan_n8n.sh            menyalakan semuanya dan memasang workflow n8n
+#   docker compose up -d --build                  sama, tanpa memasang workflow dan tanpa LLM
 #   docker compose --profile llm up -d --build    ditambah Ollama
 # Wajib: salin .env.example menjadi .env lalu isi POSTGRES_PASSWORD (huruf dan angka saja).
 name: edge-sim
 
 x-app: &app
-  build: .
   image: edge-sim:local
   env_file: .env
   environment:
@@ -41,20 +41,24 @@ services:
 
   web:
     <<: *app
+    build: .  # satu image, dipakai juga oleh odds, decision, dan news
     ports: ["127.0.0.1:8000:8000"]
 
   odds:
     <<: *app
+    pull_policy: never
     command: ["uvicorn", "edge_sim.odds.service:app", "--host", "0.0.0.0", "--port", "8001"]
     ports: ["127.0.0.1:8001:8001"]
 
   decision:
     <<: *app
+    pull_policy: never
     command: ["uvicorn", "edge_sim.decision.api:app", "--host", "0.0.0.0", "--port", "8002"]
     ports: ["127.0.0.1:8002:8002"]
 
   news:
     <<: *app
+    pull_policy: never
     command: ["uvicorn", "edge_sim.news.api:app", "--host", "0.0.0.0", "--port", "8003"]
     ports: ["127.0.0.1:8003:8003"]
     extra_hosts: ["host.docker.internal:host-gateway"]  # untuk Ollama yang terpasang di PC
