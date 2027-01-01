@@ -41,6 +41,7 @@ OPENFOOTBALL_URL = "https://raw.githubusercontent.com/openfootball/football.json
 OPENFOOTBALL_CUP_URL = "https://raw.githubusercontent.com/openfootball/champions-league/master/{season}/{file}.txt"
 THESPORTSDB_URL = "https://www.thesportsdb.com/api/v1/json/{key}/eventsround.php"
 BALLDONTLIE_URL = "https://api.balldontlie.io/v1/games"
+_NEW_YORK = ZoneInfo("America/New_York")
 _SAFE_KEY = re.compile(r"[A-Za-z0-9_-]+")  # kode liga dipakai sebagai nama berkas
 # TheSportsDB menulis batas 30 permintaan/menit, tetapi permintaan ke-13 dalam semenit sudah diblokir 2 menit.
 _SPORTSDB_PAUSE = 5.5
@@ -125,8 +126,10 @@ def make_match(league: str, sport: Sport, kickoff: datetime, home: str, away: st
                home_score=None, away_score=None) -> Match:
     home, away = canonical_team(home, sport.value), canonical_team(away, sport.value)
     kickoff = to_utc(kickoff)
+    # Tanggal laga NBA memakai waktu New York: dua laga kandang beruntun bisa jatuh pada tanggal UTC yang sama.
+    day = kickoff.astimezone(_NEW_YORK) if sport is Sport.BASKETBALL else kickoff
     return Match(
-        match_id=make_match_id(league, kickoff, home, away), league=league, sport=sport, kickoff=kickoff,
+        match_id=make_match_id(league, day, home, away), league=league, sport=sport, kickoff=kickoff,
         home_team=home, away_team=away, home_score=home_score, away_score=away_score,
     )
 
@@ -634,7 +637,7 @@ class HistoryStore:
             complete = False
             while True:
                 requests += 1
-                text = self._get(BALLDONTLIE_URL, errors, pause=12.5 if requests > 5 else 0,
+                text = self._get(BALLDONTLIE_URL, errors, pause=12.5 if requests > 1 else 0,
                                  headers={"Authorization": key}, params=params)
                 if text is None:
                     break
@@ -664,7 +667,7 @@ class HistoryStore:
                 kickoff = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
             else:  # tanpa jam: anggap 19:30 waktu New York
                 kickoff = datetime.fromisoformat(game["date"][:10]).replace(
-                    hour=19, minute=30, tzinfo=ZoneInfo("America/New_York"))
+                    hour=19, minute=30, tzinfo=_NEW_YORK)
             final = game.get("status_state") == "final" or str(game.get("status", "")).startswith("Final")
             return make_match(
                 league, cfg.sport, kickoff, game["home_team"]["full_name"], game["visitor_team"]["full_name"],

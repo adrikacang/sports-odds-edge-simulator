@@ -173,7 +173,7 @@ Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat. Cara 
 | Variabel | Kegunaan |
 |---|---|
 | `ODDS_API_KEY` | [The Odds API](https://the-odds-api.com/): odds dan skor EPL, Championship, La Liga, NBA, serta Liga Champions |
-| `BALLDONTLIE_API_KEY` | [balldontlie](https://www.balldontlie.io/): riwayat NBA |
+| `BALLDONTLIE_API_KEY` | [balldontlie](https://www.balldontlie.io/): riwayat dan jadwal NBA. Paket gratis cukup, dan webhook tidak perlu didaftarkan |
 | `PERPLEXITY_API_KEY` | [Perplexity API](https://docs.perplexity.ai/docs/getting-started/quickstart): berita dan LLM untuk News Agent. `isi_kunci.bat` sekaligus mengisi `LLM_PROVIDER` dan `LLM_MODEL` |
 | `THESPORTSDB_KEY` | Opsional untuk Championship, La Liga, Super League, dan Liga Champions; kosong = kunci publik `123` |
 | `POSTGRES_PASSWORD` | Wajib hanya untuk Docker (huruf dan angka saja) |
@@ -224,9 +224,11 @@ Riwayat di-cache di `data/history/<LIGA>.json`. Bila sumber gagal, Anda bisa men
 | EFL Championship (`CHAMPIONSHIP`) | openfootball (musim lalu) + TheSportsDB liga 4329 (musim berjalan) | The Odds API atau manual | Batas laju TheSportsDB; play-off belum masuk jadwal |
 | La Liga (`LALIGA`) | openfootball (musim lalu) + TheSportsDB liga 4335 (musim berjalan) | The Odds API atau manual | Batas laju TheSportsDB; berita berbahasa Inggris saja |
 | Super League (`ISL`) | TheSportsDB (liga 4790) | Manual (tidak ada di The Odds API) atau Apify | Batas laju TheSportsDB |
-| NBA | balldontlie (wajib `BALLDONTLIE_API_KEY`, gratis) atau CSV | The Odds API atau manual | 5 permintaan/menit; pemuatan pertama lambat |
+| NBA | balldontlie (wajib `BALLDONTLIE_API_KEY`, gratis) atau CSV | The Odds API atau manual | 5 permintaan/menit; pemuatan pertama sekitar 6 menit |
 | Liga Champions (`UCL`) | openfootball [`champions-league`](https://github.com/openfootball/champions-league) (CC0, musim lalu) + TheSportsDB liga 4480 (musim berjalan) | The Odds API atau manual (1X2 per laga); odds juara manual | Skor babak gugur diubah ke menit ke-90; bila tidak bisa dipastikan, isi manual |
 | Liga pendukung UCL | openfootball (musim lalu) + TheSportsDB (musim berjalan): Serie A, Bundesliga, Ligue 1, Portugal, Belanda, Belgia, Turki, Liga Europa, Liga Konferensi | Tidak ada | Hanya untuk mengukur kekuatan klub |
+
+Model NBA tidak tahu pemain yang cedera atau diistirahatkan, dan berita hanya boleh menggeser peluang 3 poin persen. Pada 2 Januari 2027, misalnya, model memberi Houston 64% dan pasar 86% karena banyak pemain Dallas absen. Jadi edge NBA yang besar sering berarti pasar tahu sesuatu yang tidak diketahui model.
 
 TheSportsDB menulis batas 30 permintaan per menit, tetapi pada 1 Januari 2027 permintaan ke-13 dalam semenit sudah ditolak selama 2 menit. Karena itu aplikasi meminta tiap 5,5 detik dan hanya memperbarui ronde yang dekat setiap hari. Laga yang ditunda tidak ditampilkan sampai sumbernya memberi tanggal baru.
 
@@ -374,7 +376,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 312 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 314 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 
@@ -403,7 +405,7 @@ Log ada di folder `logs/`.
 
 Jangan anggap hal berikut sudah terbukti bekerja:
 
-- Panggilan nyata ke balldontlie dan adapter Apify. Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga serta 18 dari 18 laga Liga Champions cocok dengan jadwal, dan closing odds serta skor enam laga Championship terambil. Biaya odds 1 kredit per liga.
+- Adapter Apify. balldontlie sudah diuji pada 2 Januari 2027: 1.828 laga NBA selesai sejak musim 2025/26 termuat, dan menang-kalah musim ini cocok dengan [klasemen ESPN](https://www.espn.com.au/nba/table/_/sort/pointsfor/league) untuk 30 tim (Boston dan San Antonio berbeda satu laga, yaitu final NBA Cup yang tidak masuk klasemen). Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga serta 18 dari 18 laga Liga Champions cocok dengan jadwal, dan closing odds serta skor enam laga Championship terambil. Biaya odds 1 kredit per liga.
 - LLM lewat Ollama dan API kompatibel OpenAI. Perplexity sudah diuji pada 2 Januari 2027 dengan 4 laga La Liga: 8 dari 8 tim mendapat sinyal, biaya LLM sekitar $0,0002 per tim.
 - Jadwal harian n8n pukul 09.00 WIB. Workflow manualnya sudah diuji di PC ini pada 2 Januari 2027: semua kontainer menyala, dan webhook mengembalikan Excel daftar taruhan virtual dalam 6-8 detik, sudah termasuk berita dari Perplexity. Baris berstatus `usulan` belum dicatat; jadwal harian mencatat laga yang mulai dalam 24 jam berikutnya. Seluruh langkah alur harian juga sudah dijalankan di n8n lewat `Jalankan sekarang` (14 detik, semua sukses), dan jadwal 30 menitannya sudah berjalan sendiri. Mekanisme menyusul diuji di n8n terpisah: dinyalakan 75 detik setelah jadwalnya lewat, alurnya jalan sendiri tepat satu kali. Yang belum disaksikan hanya pemicu pukul 09.00 itu sendiri.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.

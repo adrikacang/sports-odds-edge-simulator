@@ -94,6 +94,15 @@ def test_balldontlie_incremental_window_has_no_gap(tmp_path, monkeypatch):
     assert start is None or start <= last_known.date().isoformat()
 
 
+def test_nba_home_games_on_consecutive_days_keep_separate_ids():
+    """Miami-Chicago 31 Januari (20.00) dan 1 Februari 2026 (18.00 waktu New York): tanggal UTC-nya sama."""
+    first, second = (datetime(2026, 2, 1, hour, tzinfo=timezone.utc) for hour in (1, 23))
+    ids = [make_match("NBA", Sport.BASKETBALL, t, "Miami Heat", "Chicago Bulls").match_id for t in (first, second)]
+    assert ids == ["NBA:20260131:miami-heat-vs-chicago-bulls", "NBA:20260201:miami-heat-vs-chicago-bulls"]
+    late = make_match("NBA", Sport.BASKETBALL, first + timedelta(minutes=10), "Miami Heat", "Chicago Bulls")
+    assert late.match_id == ids[0], "jam di penyedia odds biasanya 10 menit lebih lambat"
+
+
 def test_ampersand_spelling_maps_to_same_model_team():
     from edge_sim.common.teams import canonical_team
 

@@ -78,6 +78,21 @@ def check_odds_api(key: str) -> str:
         return "Kuncinya belum bisa dicoba karena tidak ada koneksi."
 
 
+def check_balldontlie(key: str) -> str:
+    """Panggil daftar tim (satu permintaan, termasuk paket gratis). Kunci yang ditolak tidak disimpan."""
+    request = Request("https://api.balldontlie.io/v1/teams", headers={"Authorization": key, "User-Agent": "edge-sim"})
+    try:
+        with urlopen(request, timeout=20):
+            return "Kuncinya berfungsi."
+    except HTTPError as error:
+        if error.code == 401:
+            sys.exit("balldontlie menolak kunci ini, jadi tidak disimpan. "
+                     "Salin lagi dari https://app.balldontlie.io, lalu ulangi.")
+        return f"Kuncinya belum bisa dicoba (HTTP {error.code})."
+    except OSError:
+        return "Kuncinya belum bisa dicoba karena tidak ada koneksi."
+
+
 def check_perplexity(key: str) -> str:
     """Minta satu jawaban sangat pendek (di bawah $0,0001), karena kunci yang sah pun ditolak bila kreditnya kosong."""
     body = {"model": PERPLEXITY_LLM["LLM_MODEL"], "messages": [{"role": "user", "content": "Reply: ok"}],
@@ -111,6 +126,8 @@ def main() -> None:
     note = ""
     if name == "ODDS_API_KEY":
         note = check_odds_api(key)
+    elif name == "BALLDONTLIE_API_KEY":
+        note = check_balldontlie(key)
     elif name == "PERPLEXITY_API_KEY":
         note, extra = check_perplexity(key), PERPLEXITY_LLM
     for setting, value in {name: key, **extra}.items():

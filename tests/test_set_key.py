@@ -51,7 +51,7 @@ def reject(error_type):
     return urlopen
 
 
-@pytest.mark.parametrize("check", ["check_odds_api", "check_perplexity"])
+@pytest.mark.parametrize("check", ["check_odds_api", "check_balldontlie", "check_perplexity"])
 def test_rejected_key_stops_before_saving(monkeypatch, check):
     monkeypatch.setattr(set_key, "urlopen", reject(b"invalid_api_key"))
     with pytest.raises(SystemExit, match="tidak disimpan"):
