@@ -26,6 +26,11 @@ Dengan aturan sekarang (modal Rp1.000.000, maksimum 10% per taruhan dan 20% per 
 
 Keluaran utama aplikasi adalah file Excel berisi tim yang dipilih dan jumlah taruhan virtualnya. Butuh Python 3.11 atau lebih baru dan internet.
 
+```bash
+git clone https://github.com/adrikacang/sports-odds-edge-simulator.git
+cd sports-odds-edge-simulator
+```
+
 | Keperluan | Windows (dobel-klik) | Linux |
 |---|---|---|
 | Buat Excel | `buat_excel.bat` | `sh buat_excel.sh` |

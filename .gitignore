@@ -10,3 +10,5 @@ data/*
 logs/
 reports/
 frontend/node_modules/
+# catatan pribadi, hanya di PC
+CATATAN-SESI.md
