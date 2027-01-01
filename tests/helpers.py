@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import random
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from edge_sim.common.schemas import Candidate, Match, Sport
 
+ROOT = Path(__file__).resolve().parents[1]
 START = datetime(2025, 8, 1, 14, 0, tzinfo=timezone.utc)
 
 
