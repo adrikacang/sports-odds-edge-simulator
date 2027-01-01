@@ -187,7 +187,7 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
       const notes = res.notes || [];
       setMessage(
         <Notice level={errors.length ? 'warning' : 'good'}>
-          <p>Berita selesai: {count(res.signals)} sinyal, {count(res.llm_calls)} panggilan model, ±{count(res.tokens_estimated)} token, {count(res.skipped_low_edge)} laga dilewati filter hemat token.</p>
+          <p>Berita selesai: {count(res.signals)} sinyal, {count(res.searches)} pencarian, {count(res.llm_calls)} panggilan model, ±{count(res.tokens_estimated)} token, {count(res.skipped_low_edge)} laga dilewati filter hemat token.</p>
           {errors.length > 0 && <List items={errors} />}
           {notes.length > 0 && <><h4>Dilewati filter hemat token</h4><List items={notes} /></>}
         </Notice>,

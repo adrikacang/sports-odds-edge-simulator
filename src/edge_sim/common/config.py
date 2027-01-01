@@ -22,7 +22,7 @@ class _Strict(BaseModel):
 class AppCfg(_Strict):
     mode: Literal["simulation"] = "simulation"
     timezone: str = "Asia/Jakarta"
-    initial_bankroll: float = Field(100_000, gt=0)
+    initial_bankroll: float = Field(1_000_000, gt=0)
     currency: str = "IDR"
     data_dir: str = "data"
     log_level: str = "INFO"
@@ -43,6 +43,7 @@ class LeagueCfg(_Strict):
     strength_leagues: list[str] = Field(default_factory=list)  # liga lain untuk mengukur kekuatan klub (model antarliga)
     history_seasons: list[int] = Field(default_factory=lambda: [2025, 2026])
     rss: list[str] = Field(default_factory=list)
+    news_query: str = "injury team news"  # kata kunci pencarian berita Perplexity, ditambahkan setelah nama tim
 
 
 class ApifyFieldsCfg(_Strict):
@@ -133,14 +134,14 @@ class NewsAdjustCfg(_Strict):
 
 
 class RiskCfg(_Strict):
-    # Batas spesifikasi dipasang sebagai batas keras: hanya bisa diperketat lewat config.
+    # Batas pengguna dipasang sebagai batas keras: hanya bisa diperketat lewat config.
     min_edge: float = Field(0.04, ge=0.04, lt=1)
     min_confidence: float = Field(0.6, ge=0.6, le=1)
     kelly_fraction: float = Field(0.25, gt=0, le=0.25)
-    max_stake_pct: float = Field(0.02, gt=0, le=0.02)
-    max_daily_exposure_pct: float = Field(0.06, gt=0, le=0.06)
+    max_stake_pct: float = Field(0.10, gt=0, le=0.10)
+    max_daily_exposure_pct: float = Field(0.20, gt=0, le=0.20)
     daily_stop_loss_pct: float = Field(0.05, gt=0, le=0.05)
-    min_stake: float = Field(100, ge=0)
+    min_stake: float = Field(5_000, ge=0)
     stake_rounding: float = Field(100, gt=0)
     max_odds: float | None = Field(None, gt=1)
 
@@ -160,7 +161,7 @@ class BacktestCfg(_Strict):
 
 class NewsCfg(_Strict):
     enabled: bool = True
-    provider: Literal["ollama", "openai", "none"] = "ollama"
+    provider: Literal["ollama", "perplexity", "openai", "none"] = "ollama"
     model: str = "qwen2.5:7b"
     timeout_seconds: float = Field(120, gt=0)
     max_retries: int = Field(2, ge=0, le=2)
@@ -168,6 +169,7 @@ class NewsCfg(_Strict):
     max_chars_per_team: int = Field(1200, ge=100)
     max_output_tokens: int = Field(220, ge=50)
     daily_token_budget: int = Field(30_000, ge=0)
+    max_searches_per_day: int = Field(60, ge=0)  # provider perplexity: cari berita per tim ($0,001); 0 = RSS saja
     cache_hours: float = Field(6, ge=0)
     fetch_articles: bool = False        # True: baca halaman artikel (patuh robots.txt), lebih boros token
     llm_when_structured: bool = False   # False: jika data cedera terstruktur ada, LLM tidak dipanggil

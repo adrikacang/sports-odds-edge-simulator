@@ -1,6 +1,6 @@
 """Decision API (TANPA LLM): uvicorn edge_sim.decision.api:app --port 8002
 
-Aturan: edge >= 4% dan confidence >= 0.6; stake 0.25 x Kelly, maks 2% per taruhan, maks 6% eksposur
+Aturan: edge >= 4% dan confidence >= 0.6; stake 0.25 x Kelly, maks 10% per taruhan, maks 20% eksposur
 harian, stop-loss harian 5%. Keputusan hanya dicatat di ledger simulasi.
 """
 

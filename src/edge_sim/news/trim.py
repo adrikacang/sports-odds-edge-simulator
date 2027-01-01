@@ -116,6 +116,22 @@ def fold(text: str) -> str:
     return _unaccent(text).lower()
 
 
+_BYLINE = re.compile(r"(written|story|published|updated|image|source|by)\b", re.IGNORECASE)
+
+
+def focus(title: str, snippet: str) -> str:
+    """Padatkan cuplikan pencarian: judul berulang, byline, dan menu dibuang; baris berkata kunci didahulukan."""
+    key = fold(clean_text(title))
+    lines = []
+    for raw in snippet.splitlines():
+        line = clean_text(raw).lstrip("#*->\u2022 ")
+        repeated = fold(line) in key or (key in fold(line) and len(line) < len(key) + 40)
+        menu = len(line) < 25 and not KEYWORDS.search(line) and not re.search("[:,]", line)
+        if not (repeated or menu or _BYLINE.match(line)):
+            lines.append(line)
+    return " ".join(sorted(lines, key=lambda line: not KEYWORDS.search(line)))
+
+
 def _same_title(a: str, b: str) -> bool:
     ta, tb = set(re.findall(r"\w+", a)), set(re.findall(r"\w+", b))
     jaccard = len(ta & tb) / len(ta | tb) if ta | tb else 1.0

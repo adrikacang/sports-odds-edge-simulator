@@ -38,10 +38,11 @@ def size_stake(
     room = day.remaining_exposure(cfg)
     limited = min(wanted, room, max(0.0, available))
     stake = math.floor(limited / cfg.stake_rounding + 1e-9) * cfg.stake_rounding
-    if stake <= 0 or stake < cfg.min_stake:
-        if room < min(wanted, cfg.min_stake):
+    smallest = max(cfg.min_stake, cfg.stake_rounding)
+    if stake < smallest:
+        if wanted >= smallest and room < smallest:
             return 0.0, "exposure"
-        if available < min(wanted, cfg.min_stake):
+        if wanted >= smallest and available < smallest:
             return 0.0, "cash"
         return 0.0, "stake"
     return float(stake), "ok"

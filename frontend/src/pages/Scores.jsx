@@ -48,7 +48,7 @@ export default function Scores({ status, account, accountError, loadAccount, app
   const today = (account && account.today) || {};
 
   const openReset = () => {
-    setBankroll(String((account && account.initial_bankroll) || status.initial_bankroll || 100000));
+    setBankroll(String((account && account.initial_bankroll) || status.initial_bankroll || 1000000));
     reset.clear();
     dialog.current.showModal();
   };

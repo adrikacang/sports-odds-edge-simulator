@@ -69,6 +69,26 @@ def test_empty_password_is_filled_once(tmp_path, text):
     assert env.read_text(encoding="utf-8") == filled
 
 
+def test_slow_news_health_check_is_not_reported_as_down(monkeypatch):
+    """Tanpa Ollama, /health berita baru menjawab setelah sekitar 4 detik."""
+    class Reply:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def slow(url, timeout):
+        if timeout < 5:
+            raise TimeoutError
+        return Reply()
+
+    monkeypatch.setattr(start_n8n, "urlopen", slow)
+    start_n8n.wait_until_healthy(limit=1)
+
+
 def test_health_checks_match_compose_ports():
     services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
     for name, url in start_n8n.HEALTH.items():

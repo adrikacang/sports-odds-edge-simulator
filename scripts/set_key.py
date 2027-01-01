@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from getpass import getpass
@@ -14,7 +15,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ENV = Path(__file__).resolve().parents[1] / ".env"
-KEYS = {"ODDS_API_KEY": "The Odds API", "BALLDONTLIE_API_KEY": "balldontlie (NBA)"}
+KEYS = {"ODDS_API_KEY": "The Odds API", "BALLDONTLIE_API_KEY": "balldontlie (NBA)",
+        "PERPLEXITY_API_KEY": "Perplexity API (News Agent)"}
+# Ikut diisi bersama kunci Perplexity, supaya News Agent langsung memakainya.
+PERPLEXITY_LLM = {"LLM_PROVIDER": "perplexity", "LLM_MODEL": "perplexity/deepseek-v4.1-flash-1214"}
 
 
 def write_env(env: Path, name: str, value: str) -> None:
@@ -74,6 +78,27 @@ def check_odds_api(key: str) -> str:
         return "Kuncinya belum bisa dicoba karena tidak ada koneksi."
 
 
+def check_perplexity(key: str) -> str:
+    """Minta satu jawaban sangat pendek (di bawah $0,0001), karena kunci yang sah pun ditolak bila kreditnya kosong."""
+    body = {"model": PERPLEXITY_LLM["LLM_MODEL"], "messages": [{"role": "user", "content": "Reply: ok"}],
+            "max_tokens": 16, "reasoning_effort": "none"}
+    request = Request("https://api.perplexity.ai/orchestrator/v1/chat/completions", data=json.dumps(body).encode(),
+                      headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    try:
+        with urlopen(request, timeout=30):
+            return "Kuncinya berfungsi, dan News Agent sekarang memakai Perplexity API."
+    except HTTPError as error:
+        if b"insufficient_quota" in error.read():
+            return ("Kuncinya sah, tetapi kredit API-nya kosong, jadi News Agent belum bisa memakainya. "
+                    "Isi di https://console.perplexity.ai/project/billing (terpisah dari kredit Computer).")
+        if error.code == 401:
+            sys.exit("Perplexity menolak kunci ini, jadi tidak disimpan. "
+                     "Salin lagi dari https://console.perplexity.ai, lalu ulangi.")
+        return f"Kuncinya belum bisa dicoba (HTTP {error.code})."
+    except OSError:
+        return "Kuncinya belum bisa dicoba karena tidak ada koneksi."
+
+
 def main() -> None:
     name = sys.argv[1] if len(sys.argv) > 1 else first_empty(ENV)
     if name not in KEYS:
@@ -82,9 +107,16 @@ def main() -> None:
     key = key.strip()
     if not re.fullmatch(r"[\w.-]{16,}", key):
         sys.exit("Tidak ada yang disimpan: isiannya kosong atau terpotong.")
-    note = check_odds_api(key) if name == "ODDS_API_KEY" else ""
-    write_env(ENV, name, key)
+    extra = {}
+    note = ""
+    if name == "ODDS_API_KEY":
+        note = check_odds_api(key)
+    elif name == "PERPLEXITY_API_KEY":
+        note, extra = check_perplexity(key), PERPLEXITY_LLM
+    for setting, value in {name: key, **extra}.items():
+        write_env(ENV, setting, value)
     print(f"{name} tersimpan di .env. {note}")
+    print("Bila dashboard atau n8n sedang berjalan, jalankan ulang .bat-nya agar kunci ini terbaca.")
 
 
 if __name__ == "__main__":

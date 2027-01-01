@@ -1,6 +1,6 @@
 # Validasi model pada data NYATA (riset/simulasi, modal virtual)
 
-Dibuat 1 Januari 2027.
+Dibuat 1 Januari 2027. Bagian "Pengaruh batas taruhan yang lebih longgar" ditambahkan 2 Januari 2027; bagian lain memakai aturan modal lama (Rp10 juta, maksimum 2% per taruhan dan 6% per hari).
 
 ## Jawaban singkat
 
@@ -8,6 +8,7 @@ Tidak ada bukti bahwa Elo, Poisson, atau logistik punya edge terhadap odds pasar
 
 - Pada EPL (3.516 laga), Championship (5.198), dan La Liga (3.558) 2005-2015 serta NBA 2011-2022 (13.819), Brier semua model lebih buruk daripada closing line, dan interval 95% selisihnya seluruhnya di atas nol.
 - Backtest bawaan pada keempat dataset panjang merugi dan menghabiskan sekitar 95% bankroll virtual.
+- Melonggarkan batas taruhan (2% per taruhan dan 6% per hari menjadi 10% dan 20%) memperbesar kerugian: dari modal Rp1.000.000, rata-rata sisa di akhir musim turun dari Rp740.166 menjadi Rp565.167, dan musim terburuk lebih dalam di keempat liga. Musim untung 6 dari 41, sebelumnya 4.
 - Menurut Brier periode uji, campuran model+pasar terbaik selalu bobot model 0, yaitu pasar saja.
 - Liga Champions 2007-2015 (1.000 laga) dengan model antarliga: log loss 0,930 berbanding 0,911 milik pasar, ROI stake datar -13,6%. Prediksi juaranya baru bisa diuji pada dua musim, dan favorit per 1 Januari gagal juara di keduanya.
 - Satu-satunya dataset dengan ROI positif pada backtest bawaan (EPL 2015-16, 211 laga) hasilnya tidak signifikan, CLV-nya praktis nol, dan masih cocok dengan keberuntungan.
@@ -113,6 +114,23 @@ Pembanding tanpa model (semua pilihan): Championship -7,89% dengan margin 8,48%,
 - Kenyataan kembali mengikuti pasar, bukan model (kolom terakhir).
 - Poisson La Liga hampir impas pada periode uji, dan menjadi +1,2% s.d. +1,8% bila `min_edge` dinaikkan ke 0,06-0,15. Intervalnya lebar dan mencakup nol, sementara periode tuning rugi 26,9%, jadi ini bukan bukti edge.
 - Pada Poisson Championship, bobot model 0,25 sedikit lebih baik saat tuning, tetapi pada periode uji pasar saja (bobot 0) tetap terbaik.
+
+### Pengaruh batas taruhan yang lebih longgar
+
+Modal baru Rp1.000.000 setiap musim, minimum Rp5.000 per taruhan, model bawaan, stop-loss harian 5%. Kolom menunjukkan batas per taruhan / per hari; yang dipakai sekarang 10% / 20%. Angka dari `python scripts/compare_limits.py`.
+
+| Liga (musim) | Rata-rata modal akhir 2% / 6% | 10% / 6% | 10% / 20% | Musim terburuk 2% / 6% | 10% / 6% | 10% / 20% | Musim untung |
+|---|---|---|---|---|---|---|---|
+| EPL (10) | Rp672.318 | Rp652.735 | Rp633.017 | Rp476.147 | Rp398.022 | Rp307.710 | 0 / 1 / 2 |
+| Championship (10) | Rp752.255 | Rp706.464 | Rp699.511 | Rp482.515 | Rp361.562 | Rp209.208 | 1 / 2 / 2 |
+| La Liga (10) | Rp665.740 | Rp637.216 | Rp534.628 | Rp458.340 | Rp382.952 | Rp265.073 | 0 / 1 / 0 |
+| NBA (11) | Rp858.517 | Rp982.561 | Rp409.118 | Rp249.463 | Rp78.845 | Rp45.211 | 3 / 3 / 2 |
+| Semua (41) | Rp740.166 | Rp750.545 | Rp565.167 | Rp249.463 | Rp78.845 | Rp45.211 | 4 / 7 / 6 |
+
+- Batas yang lebih longgar memperbesar taruhan, bukan memperbaiki pilihan. Karena pilihannya rata-rata rugi, kerugiannya ikut membesar.
+- Rata-rata NBA pada 10% / 6% tertarik oleh satu musim yang berakhir Rp3,9 juta.
+- Hitungan seperempat Kelly mencapai batas 10% hanya pada 0-0,4% pilihan sepak bola dan 7,8% pilihan NBA. Karena itu batas harian lebih berpengaruh daripada batas per taruhan.
+- Stop-loss harian 5% hanya menahan taruhan baru setelah kerugiannya tercatat. Bila semua taruhan dicatat sekaligus, satu hari buruk bisa menghabiskan sekitar 20% modal.
 
 ### Akurasi peluang terhadap closing line
 

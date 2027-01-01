@@ -44,10 +44,25 @@ def test_the_window_offers_the_first_missing_key(env):
     assert set_key.first_empty(env) == "BALLDONTLIE_API_KEY"
 
 
-def test_key_rejected_by_the_odds_api_stops_before_saving(monkeypatch):
-    def reject(request, timeout):
-        raise HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO())
+def reject(error_type):
+    def urlopen(request, timeout):
+        body = io.BytesIO(b'{"error": {"type": "%s", "code": 401}}' % error_type)
+        raise HTTPError(request.full_url, 401, "Unauthorized", {}, body)
+    return urlopen
 
-    monkeypatch.setattr(set_key, "urlopen", reject)
+
+@pytest.mark.parametrize("check", ["check_odds_api", "check_perplexity"])
+def test_rejected_key_stops_before_saving(monkeypatch, check):
+    monkeypatch.setattr(set_key, "urlopen", reject(b"invalid_api_key"))
     with pytest.raises(SystemExit, match="tidak disimpan"):
-        set_key.check_odds_api(KEY)
+        getattr(set_key, check)(KEY)
+
+
+def test_perplexity_key_switches_the_news_agent_even_without_credit(env, monkeypatch, capsys):
+    monkeypatch.setattr(set_key, "ask", lambda name: ("PERPLEXITY_API_KEY", KEY))
+    monkeypatch.setattr(set_key, "urlopen", reject(b"insufficient_quota"))
+    set_key.main()
+    saved = env.read_text(encoding="utf-8").splitlines()
+    assert {f"PERPLEXITY_API_KEY={KEY}", "LLM_PROVIDER=perplexity"} <= set(saved)
+    assert "ODDS_API_KEY=" in saved
+    assert "kredit API-nya kosong" in capsys.readouterr().out

@@ -16,7 +16,7 @@ Semua endpoint berada di origin yang sama dengan halaman (`http://127.0.0.1:8000
   "mode": "simulation",
   "currency": "IDR",
   "timezone": "Asia/Jakarta",
-  "initial_bankroll": 100000,
+  "initial_bankroll": 1000000,
   "leagues": [
     {"key": "EPL", "name": "English Premier League", "sport": "soccer", "market": "1X2",
      "odds_source": "manual",
@@ -26,8 +26,8 @@ Semua endpoint berada di origin yang sama dengan halaman (`http://127.0.0.1:8000
   "news": {"enabled": true, "provider": "ollama", "model": "qwen2.5:7b", "available": false, "detail": "Ollama tidak terjangkau"},
   "models": {"soccer": ["poisson", "elo", "logistic"], "basketball": ["elo", "logistic"],
              "default": {"soccer": "poisson", "basketball": "elo"}},
-  "risk": {"min_edge": 0.04, "min_confidence": 0.6, "kelly_fraction": 0.25, "max_stake_pct": 0.02,
-           "max_daily_exposure_pct": 0.06, "daily_stop_loss_pct": 0.05},
+  "risk": {"min_edge": 0.04, "min_confidence": 0.6, "kelly_fraction": 0.25, "max_stake_pct": 0.10,
+           "max_daily_exposure_pct": 0.20, "daily_stop_loss_pct": 0.05},
   "datasets": [
     {"key": "sample", "label": "Data sintetis (contoh)", "synthetic": true,
      "from": "2024-08-01T00:00:00Z", "to": "2026-05-30T00:00:00Z",

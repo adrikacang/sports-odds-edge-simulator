@@ -81,7 +81,7 @@ def _daily(service, days: float) -> dict:
     account = service.account()
     return {
         "settled": scores["settled"],
-        "news": news and {k: news[k] for k in ("signals", "llm_calls", "tokens_estimated")},
+        "news": news and {k: news[k] for k in ("signals", "llm_calls", "tokens_estimated", "searches")},
         "decisions": [
             {k: getattr(d, k) for k in ("match_id", "market", "selection", "odds", "p_model", "edge", "stake",
                                         "action", "alasan")}

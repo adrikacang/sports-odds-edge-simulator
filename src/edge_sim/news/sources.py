@@ -1,4 +1,4 @@
-"""Unduhan (dengan cache disk), FPL terstruktur, dan pembacaan RSS/Atom."""
+"""Unduhan (dengan cache disk), FPL terstruktur, RSS/Atom, dan hasil pencarian berita."""
 
 from __future__ import annotations
 
@@ -194,6 +194,19 @@ def parse_feed(xml_text: str) -> list[Article]:
                 published=published,
             )
         )
+    return articles
+
+
+# ---------------------------------------------------------------- pencarian berita (Perplexity Search API)
+
+
+def parse_results(data: dict) -> list[Article]:
+    """Halaman daftar cedera sering tanpa tanggal terbit; untuk itu dipakai tanggal pembaruannya."""
+    articles = []
+    for item in data.get("results") or []:
+        published = _parse_time(item.get("date") or item.get("last_updated"))
+        if item.get("title") and published:
+            articles.append(Article(item["title"], item.get("snippet") or "", item.get("url") or "", published))
     return articles
 
 

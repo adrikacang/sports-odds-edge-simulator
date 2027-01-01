@@ -6,6 +6,7 @@ Lembar: "Pilihan" (tim dan jumlah), "Juara UCL" (peluang juara), "Isi Odds" (dii
 
 from __future__ import annotations
 
+import textwrap
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -13,12 +14,15 @@ from zoneinfo import ZoneInfo
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
 PICKS_SHEET, ODDS_SHEET, SKIPPED_SHEET = "Pilihan", "Isi Odds", "Dilewati"
-DISCLAIMER = ("SIMULASI modal virtual. Pada uji data nyata model bawaan RUGI di semua kompetisi yang diuji (ROI EPL "
-              "-14,6%, Championship -9,3%, La Liga -28,3%, NBA -6,7%, Liga Champions -13,6%) dan kalah akurat dari odds pasar. "
-              "Jangan dipakai bertaruh uang asli.")
+PROPOSED = "usulan"  # status pilihan yang belum masuk ledger
+# ROI taruhan datar: tidak berubah saat aturan modal diganti (docs/validasi-data-asli.md).
+DISCLAIMER = ("SIMULASI modal virtual. Pada uji data nyata model bawaan RUGI di semua kompetisi yang diuji (ROI taruhan "
+              "datar: EPL -16,0%, Championship -7,3%, La Liga -15,3%, NBA -3,7%, Liga Champions -13,6%) dan kalah akurat "
+              "dari odds pasar. Jangan dipakai bertaruh uang asli.")
 RUPIAH = '"Rp"#,##0;[Red]-"Rp"#,##0;"Rp"0'
 
 _HEAD_FILL = PatternFill("solid", fgColor="1F5F66")
@@ -40,6 +44,15 @@ def _title(sheet: Worksheet, title: str, lines: list[str]) -> int:
     return len(lines) + 3  # baris header tabel
 
 
+def _set_height(sheet: Worksheet, row: int, texts: dict[int, object]) -> None:
+    """Tinggi baris eksplisit: tinggi otomatis Excel memotong baris terakhir saat halaman diperkecil."""
+    lines = 1
+    for index, text in texts.items():
+        width = int(sheet.column_dimensions[get_column_letter(index)].width)
+        lines = max(lines, len(textwrap.wrap(str(text or ""), width)))
+    sheet.row_dimensions[row].height = 15 * lines + 3
+
+
 def _header(sheet: Worksheet, row: int, columns: list[tuple[str, float]]) -> None:
     for index, (label, width) in enumerate(columns, start=1):
         cell = sheet.cell(row, index, label)
@@ -48,6 +61,7 @@ def _header(sheet: Worksheet, row: int, columns: list[tuple[str, float]]) -> Non
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = _BORDER
         sheet.column_dimensions[cell.column_letter].width = width
+    _set_height(sheet, row, {index: label for index, (label, _) in enumerate(columns, start=1)})
     sheet.freeze_panes = sheet.cell(row + 1, 1)
     sheet.print_title_rows = f"{row}:{row}"  # terulang di setiap halaman cetak
 
@@ -66,6 +80,7 @@ def _write_row(sheet: Worksheet, row: int, values: list, formats: dict[int, str]
         # Teks dari sumber luar (nama tim, alasan) tidak boleh dibaca sebagai rumus.
         if isinstance(value, str) and value.startswith("=") and index not in formulas:
             cell.data_type = "s"
+    _set_height(sheet, row, {index: values[index - 1] for index in wrap})
 
 
 def selection_label(selection: str, home: str, away: str) -> str:
@@ -78,7 +93,9 @@ def _picks_sheet(sheet: Worksheet, picks: list[dict], info: dict, tz: ZoneInfo) 
         *([info["note"]] if info.get("note") else []),
         f"Dibuat {_local(info['generated_at'], tz):%d-%m-%Y %H:%M} WIB · bankroll virtual "
         f"Rp{info['bankroll']:,.0f}".replace(",", "."),
-        "Batas: maksimum 2% bankroll per taruhan, 6% per hari, stop-loss harian 5%.",
+        *([info["limits"]] if info.get("limits") else []),
+        *(["Status usulan: belum dicatat sebagai taruhan virtual. Jumlahnya dihitung ulang saat dicatat."]
+          if any(pick["status"] == PROPOSED for pick in picks) else []),
     ])
     sheet["A2"].font = Font(name="Calibri", size=11, bold=True, color="9C0006")  # hasil uji data nyata
     columns = [("No", 5), ("Kickoff (WIB)", 17), ("Liga", 16), ("Tim yang dipilih", 28),
@@ -98,13 +115,18 @@ def _picks_sheet(sheet: Worksheet, picks: list[dict], info: dict, tz: ZoneInfo) 
         sheet.cell(row, 4).font = Font(name="Calibri", bold=True)
         sheet.cell(row, 5).font = Font(name="Calibri", bold=True)
     if picks:
-        total = header + len(picks) + 1
-        sheet.cell(total, 4, "TOTAL").font = Font(name="Calibri", bold=True)
-        for column in ("E", "H"):
-            cell = sheet[f"{column}{total}"]
-            cell.value = f"=SUM({column}{first}:{column}{total - 1})"
-            cell.number_format = RUPIAH
-            cell.font = Font(name="Calibri", bold=True)
+        last = header + len(picks)
+        every, proposed = "SUM({0})", f'SUMIF(K{first}:K{last},"{PROPOSED}",{{0}})'
+        totals = [("TOTAL", every)]
+        if len({pick["status"] == PROPOSED for pick in picks}) == 2:  # jangan campur yang dicatat dan usulan
+            totals = [("Sudah dicatat", f"{every}-{proposed}"), ("Usulan", proposed), ("TOTAL", every)]
+        for row, (label, formula) in enumerate(totals, start=last + 1):
+            sheet.cell(row, 4, label).font = Font(name="Calibri", bold=True)
+            for column in ("E", "H"):
+                cell = sheet[f"{column}{row}"]
+                cell.value = "=" + formula.format(f"{column}{first}:{column}{last}")
+                cell.number_format = RUPIAH
+                cell.font = Font(name="Calibri", bold=True)
     else:
         sheet.cell(first, 1, f"Tidak ada pilihan yang lolos aturan saat ini. Lihat lembar '{SKIPPED_SHEET}' "
                              f"untuk alasannya, atau isi odds di lembar '{ODDS_SHEET}'.")

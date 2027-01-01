@@ -2,7 +2,7 @@
 app:
   mode: simulation            # satu-satunya mode yang didukung
   timezone: Asia/Jakarta      # batas "hari" untuk eksposur dan stop-loss harian
-  initial_bankroll: 100000    # modal virtual
+  initial_bankroll: 1000000   # modal virtual
   currency: IDR
   data_dir: data
   log_level: INFO
@@ -52,6 +52,7 @@ leagues:
     history_seasons: [2025, 2026]
     rss:
       - https://sport.detik.com/sepakbola/liga-indonesia/rss
+    news_query: cedera absen pemain
   NBA:
     name: NBA
     sport: basketball
@@ -62,6 +63,7 @@ leagues:
     rss:
       - https://www.espn.com/espn/rss/nba/news
       - https://sports.yahoo.com/nba/rss/
+    news_query: injury report
   UCL:
     name: UEFA Champions League
     sport: soccer
@@ -137,10 +139,10 @@ risk:
   min_edge: 0.04
   min_confidence: 0.6
   kelly_fraction: 0.25
-  max_stake_pct: 0.02
-  max_daily_exposure_pct: 0.06
-  daily_stop_loss_pct: 0.05
-  min_stake: 100               # 0,1% modal; sesuaikan bila initial_bankroll diubah
+  max_stake_pct: 0.10         # batas per taruhan
+  max_daily_exposure_pct: 0.20 # jumlah semua taruhan yang dicatat dalam sehari
+  daily_stop_loss_pct: 0.05    # hanya menahan taruhan baru setelah rugi; yang sudah dicatat tetap jalan
+  min_stake: 5000              # taruhan yang hitungannya di bawah ini dilewati, bukan dinaikkan
   stake_rounding: 100
   max_odds: null               # mis. 6.0 untuk menghindari longshot
 
@@ -149,7 +151,7 @@ backtest:
 
 news:
   enabled: true
-  provider: ollama             # ollama | openai | none (env LLM_PROVIDER menimpa)
+  provider: ollama             # ollama | perplexity | openai | none (env LLM_PROVIDER menimpa)
   model: qwen2.5:7b            # env LLM_MODEL menimpa
   timeout_seconds: 120
   max_retries: 2
@@ -157,6 +159,7 @@ news:
   max_chars_per_team: 1200
   max_output_tokens: 220
   daily_token_budget: 30000
+  max_searches_per_day: 60     # hanya provider perplexity: cari berita, $0,001 per tim; 0 = RSS saja
   cache_hours: 6
   fetch_articles: false        # true: baca halaman artikel (patuh robots.txt), lebih boros token
   llm_when_structured: false   # false: jika data cedera terstruktur ada, LLM tidak dipanggil

@@ -1,5 +1,5 @@
 @echo off
-rem Simpan kunci API ke .env lewat jendela kecil (The Odds API atau balldontlie).
+rem Simpan kunci API ke .env lewat jendela kecil (The Odds API, balldontlie, atau Perplexity).
 cd /d "%~dp0"
 call siapkan.bat
 if errorlevel 1 goto :gagal

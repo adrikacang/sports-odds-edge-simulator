@@ -23,7 +23,7 @@ from ..data_sources.history import (
 from ..data_sources.http import Fetch, SourceError, http_fetch
 from ..data_sources.odds_providers import ApifyOdds, TheOddsApi
 from ..decision.engine import DecisionEngine
-from ..export.excel import read_odds_sheet, write_picks_workbook
+from ..export.excel import PROPOSED, read_odds_sheet, write_picks_workbook
 from ..ledger.db import SETTLED, DecisionRow, Ledger
 from ..models import AVAILABLE, build_model, default_model, model_confidence
 from ..models.base import Prediction
@@ -525,7 +525,7 @@ class LiveService:
             rows += [
                 {"kickoff": d.kickoff, "league": d.league, "home": d.home_team, "away": d.away_team,
                  "selection": d.selection, "odds": d.odds, "p_model": d.p_model, "edge": d.edge, "stake": d.stake,
-                 "status": "usulan", "alasan": d.alasan}
+                 "status": PROPOSED, "alasan": d.alasan}
                 for d in decisions if d.action == "bet"
             ]
         skipped = [
@@ -547,10 +547,14 @@ class LiveService:
         missing = [data.note or f"Data {league} belum dimuat." for league in self.settings.leagues
                    if not (data := self.history.load(league)).matches]
         account = self.account()
+        risk = self.settings.risk
+        limits = (f"Batas: minimum Rp{risk.min_stake:,.0f} dan maksimum {risk.max_stake_pct:.0%} bankroll per taruhan, "
+                  f"{risk.max_daily_exposure_pct:.0%} per hari, stop-loss harian {risk.daily_stop_loss_pct:.0%}.")
         champions = [self.champion(key) for key, cfg in self.settings.leagues.items() if cfg.cup]
         return {"rows": rows, "odds_needed": odds_needed, "skipped": skipped, "errors": errors,
                 "champions": [c for c in champions if c["teams"]],
-                "info": {"generated_at": now, "bankroll": account["bankroll"], "note": " ".join(missing) or None}}
+                "info": {"generated_at": now, "bankroll": account["bankroll"], "note": " ".join(missing) or None,
+                         "limits": limits.replace(",", ".", 1)}}
 
     def export_picks(self, target, days: float = 2, record: bool = True) -> dict:
         """Tulis daftar pilihan ke `target` (path atau berkas biner)."""
@@ -850,7 +854,7 @@ class LiveService:
         return len(signals)
 
     def refresh_news(self, match_ids: Iterable[str]) -> dict:
-        total = {"signals": 0, "llm_calls": 0, "tokens_estimated": 0, "skipped_low_edge": 0}
+        total = {"signals": 0, "llm_calls": 0, "tokens_estimated": 0, "searches": 0, "skipped_low_edge": 0}
         errors: list[str] = []
         notes: dict[str, int] = {}
         for match_id in dict.fromkeys(match_ids):
@@ -865,6 +869,7 @@ class LiveService:
             total["signals"] += self.store_news(result.signals)
             total["llm_calls"] += result.llm_calls
             total["tokens_estimated"] += result.tokens_estimated
+            total["searches"] += result.searches
             errors += [e for e in result.errors if e not in errors]
         return {**total, "errors": errors, "notes": [f"{count} laga: {reason}" for reason, count in notes.items()]}
 

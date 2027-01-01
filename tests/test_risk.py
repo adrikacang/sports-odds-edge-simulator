@@ -8,7 +8,7 @@ from edge_sim.common.config import RiskCfg
 from edge_sim.decision.engine import DecisionEngine
 from edge_sim.decision.risk import DayState, size_stake
 
-CFG = RiskCfg(min_stake=10_000)
+CFG = RiskCfg(min_stake=10_000, max_stake_pct=0.02, max_daily_exposure_pct=0.06)
 BANK = 10_000_000
 
 
@@ -42,6 +42,20 @@ def test_below_minimum_stake_is_skipped():
     assert size_stake(0.56, 1.90, CFG, day(start=100_000), 100_000, 100_000) == (0.0, "stake")
 
 
+def test_current_rules_with_one_million_rupiah():
+    """Aturan pengguna per 2 Januari 2027: modal Rp1 juta, minimum Rp5.000, maksimum 10% per taruhan, 20% per hari."""
+    cfg, bank = RiskCfg(), 1_000_000
+    today = day(start=bank)
+    assert size_stake(0.30, 3.5, cfg, today, bank, bank) == (5_000.0, "ok")
+    too_small = (0.298, 3.5)  # 0,43% modal
+    assert size_stake(*too_small, cfg, today, bank, bank) == (0.0, "stake")
+    assert size_stake(*too_small, cfg, day(start=bank, exposure=200_000), bank, bank) == (0.0, "stake")
+    assert size_stake(0.58, 2.0, cfg, today, bank, bank) == (40_000.0, "ok")  # batas 2% yang lama: 20.000
+    assert size_stake(0.80, 2.0, cfg, today, bank, bank) == (100_000.0, "ok")  # Kelly 15%, dipangkas ke 10%
+    assert size_stake(0.80, 2.0, cfg, day(start=bank, exposure=150_000), bank, bank) == (50_000.0, "ok")
+    assert size_stake(0.80, 2.0, cfg, day(start=bank, exposure=196_000), bank, bank) == (0.0, "exposure")
+
+
 def test_no_available_cash():
     assert size_stake(0.80, 2.0, CFG, day(), BANK, 0) == (0.0, "cash")
 
@@ -49,8 +63,8 @@ def test_no_available_cash():
 @pytest.mark.parametrize(
     "override",
     [
-        {"max_stake_pct": 0.05},
-        {"max_daily_exposure_pct": 0.10},
+        {"max_stake_pct": 0.11},
+        {"max_daily_exposure_pct": 0.21},
         {"daily_stop_loss_pct": 0.20},
         {"kelly_fraction": 0.5},
         {"min_edge": 0.01},

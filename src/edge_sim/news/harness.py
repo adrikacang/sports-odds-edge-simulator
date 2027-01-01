@@ -1,4 +1,4 @@
-"""Harness News Agent: data terstruktur dulu, RSS tersaring, LLM hanya bila perlu."""
+"""Harness News Agent: data terstruktur dulu, lalu RSS dan pencarian tersaring, LLM hanya bila perlu."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
@@ -25,15 +26,17 @@ from .sources import (
     fpl_availability,
     http_fetch,
     parse_feed,
+    parse_results,
     read_json,
     robots_allows,
     write_json,
 )
-from .trim import build_text, fold, keyword_paragraphs, relevant_articles
+from .trim import build_text, focus, fold, keyword_paragraphs, relevant_articles
 
 log = get_logger("news.harness")
 
 BUDGET_ERROR = "anggaran token harian habis"
+SEARCH_LIMIT_ERROR = "batas pencarian berita harian habis"
 _usage_lock = threading.Lock()
 
 
@@ -41,6 +44,7 @@ class NewsRunResult(BaseModel):
     signals: list[NewsSignal] = []
     llm_calls: int = 0
     tokens_estimated: int = 0
+    searches: int = 0
     errors: list[str] = []
     used_cache: bool = False
 
@@ -79,10 +83,12 @@ class NewsHarness:
         fetch: Fetch | None = None,
         cache_dir: Path | None = None,
         now: Callable[[], datetime] | None = None,
+        search: llm_mod.SearchCall | None = None,
     ):
         self.settings = settings or get_settings()
         self.cfg = self.settings.news
         self.llm = None if self.cfg.provider == "none" else (llm or llm_mod.make_llm(self.cfg))
+        self.search = search or llm_mod.make_search(self.cfg)
         self.cache_dir = Path(cache_dir) if cache_dir else self.settings.data_path("news_cache")
         clock = now or (lambda: datetime.now(timezone.utc))
         self.now = lambda: to_utc(clock())
@@ -124,7 +130,7 @@ class NewsHarness:
         if self.llm is None:
             return
         articles = relevant_articles(
-            self._articles(run, league), team, self.now(),
+            self._articles(run, league) + self._search(run, league, team), team, self.now(),
             sport=match.sport.value, max_articles=self.cfg.max_articles_per_team,
         )
         if self.cfg.fetch_articles:
@@ -171,6 +177,31 @@ class NewsHarness:
                     run.error(f"feed tidak valid {url}: {exc}")
         return run.articles
 
+    def _search(self, run: _Run, league: LeagueCfg, team: str) -> list[Article]:
+        """Cari berita satu tim. Berbayar per permintaan: hasilnya di-cache dan jumlahnya dibatasi per hari."""
+        if self.search is None:
+            return []
+        query = f"{team} {league.news_query}"
+        path = self.cache_dir / "search" / f"{hashlib.sha256(query.encode()).hexdigest()}.json"
+        found = read_json(path)
+        if found and not run.force and self._fresh(found):
+            run.result.used_cache = True
+        elif not self._reserve(1, self.cfg.max_searches_per_day, "searches"):
+            run.error(SEARCH_LIMIT_ERROR)
+            return []
+        else:
+            try:
+                found = self.search(query)
+            except Exception as exc:
+                run.error(f"pencarian berita gagal: {exc}")
+                log.warning("pencarian berita gagal", extra={"team": team, "error": str(exc)})
+                return []
+            run.result.searches += 1
+            write_json(path, {**found, "at": self.now().isoformat(), "query": query})
+        articles = [replace(a, summary=focus(a.title, a.summary)) for a in parse_results(found)]
+        log.info("cari berita", extra={"team": team, "results": len(articles)})
+        return articles
+
     def _with_body(self, run: _Run, item: Article) -> Article:
         if not item.link or not robots_allows(self.downloader, item.link, self.cfg.user_agent):
             return item
@@ -201,7 +232,7 @@ class NewsHarness:
         for _ in range(self.cfg.max_retries + 1):
             prompt = user + note
             tokens = len(llm_mod.SYSTEM_PROMPT + prompt) // 4 + self.cfg.max_output_tokens
-            if not self._reserve(tokens):
+            if not self._reserve(tokens, self.cfg.daily_token_budget):
                 run.error(BUDGET_ERROR)
                 log.warning(BUDGET_ERROR, extra={**ids, "tokens": tokens})
                 return
@@ -235,22 +266,27 @@ class NewsHarness:
             return None
         try:
             if data["verdict"] is None:
-                age = self.now() - datetime.fromisoformat(data["at"])
-                return False if age < timedelta(hours=self.cfg.cache_hours) else None
+                return False if self._fresh(data) else None
             return llm_mod.Verdict.model_validate(data["verdict"])
         except (KeyError, ValueError, TypeError):
             return None
 
-    def _reserve(self, tokens: int) -> bool:
-        """Catat pemakaian harian (hari menurut zona waktu aplikasi) bila masih dalam anggaran."""
+    def _fresh(self, saved: dict) -> bool:
+        try:
+            return self.now() - datetime.fromisoformat(saved["at"]) < timedelta(hours=self.cfg.cache_hours)
+        except (KeyError, ValueError, TypeError):
+            return False
+
+    def _reserve(self, amount: int, limit: int, name: str = "usage") -> bool:
+        """Catat pemakaian harian (hari menurut zona waktu aplikasi) bila masih dalam batas."""
         day = self.now().astimezone(ZoneInfo(self.settings.app.timezone)).date().isoformat()
-        path = self.cache_dir / "usage.json"
+        path = self.cache_dir / f"{name}.json"
         with _usage_lock:
             usage = read_json(path) or {}
             used = int(usage.get(day, 0))
-            if used + tokens > self.cfg.daily_token_budget:
+            if used + amount > limit:
                 return False
-            usage[day] = used + tokens
+            usage[day] = used + amount
             write_json(path, dict(sorted(usage.items())[-30:]))
         return True
 

@@ -121,7 +121,8 @@ class DecisionEngine:
         if code == "cash":
             return result("skip", code, "bankroll tersedia tidak cukup")
         if code != "ok":
-            return result("skip", "stake", f"stake hitungan di bawah minimum {self.risk.min_stake:,.0f}")
+            minimum = f"{self.risk.min_stake:,.0f}".replace(",", ".")
+            return result("skip", "stake", f"jumlah hitungan di bawah minimum {minimum} per taruhan")
 
         full = kelly_fraction(best.p_model, best.odds)
         used = stake_fraction(best.p_model, best.odds, self.risk.kelly_fraction, self.risk.max_stake_pct)

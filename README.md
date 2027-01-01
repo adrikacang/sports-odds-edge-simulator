@@ -8,15 +8,17 @@ Penjelasan rumus (margin, Elo, Poisson + Dixon-Coles, regresi logistik, edge, Ke
 
 ## Hasil uji pada data nyata
 
-| Data (closing odds) | Model bawaan | ROI backtest | Brier model / odds pasar |
+| Data (closing odds) | Model bawaan | ROI taruhan datar | Brier model / odds pasar |
 |---|---|---|---|
-| EPL 2005-2015, 3.516 laga | Poisson | -14,6% | 0,575 / 0,563 |
-| Championship 2005-2015, 5.198 laga | Poisson | -9,3% | 0,640 / 0,632 |
-| La Liga 2005-2015, 3.558 laga | Poisson | -28,3% | 0,588 / 0,572 |
-| NBA 2011-2022, 13.819 laga | Elo | -6,7% | 0,431 / 0,409 |
-| Liga Champions 2007-2015, 1.000 laga | Poisson antarliga | -13,6% (stake datar) | 0,549 / 0,537 |
+| EPL 2005-2015, 3.516 laga | Poisson | -16,0% | 0,575 / 0,563 |
+| Championship 2005-2015, 5.198 laga | Poisson | -7,3% | 0,640 / 0,632 |
+| La Liga 2005-2015, 3.558 laga | Poisson | -15,3% | 0,588 / 0,572 |
+| NBA 2011-2022, 13.819 laga | Elo | -3,7% | 0,431 / 0,409 |
+| Liga Champions 2007-2015, 1.000 laga | Poisson antarliga | -13,6% | 0,549 / 0,537 |
 
-Brier lebih kecil lebih baik. Tidak ada bukti edge: selisih model terhadap pasar yang tampak seperti edge ternyata kesalahan model. Rincian, sumber data, dan keterbatasannya ada di [docs/validasi-data-asli.md](docs/validasi-data-asli.md).
+Taruhan datar berarti 1 unit per pilihan, jadi angkanya tidak bergantung pada aturan modal. Brier lebih kecil lebih baik. Tidak ada bukti edge: selisih model terhadap pasar yang tampak seperti edge ternyata kesalahan model.
+
+Dengan aturan sekarang (modal Rp1.000.000, maksimum 10% per taruhan dan 20% per hari), rata-rata modal yang tersisa di akhir musim adalah Rp565.167 dan 6 dari 41 musim data nyata berakhir untung. Dengan batas awal 2% dan 6%, rata-ratanya Rp740.166. Ulangi dengan `python scripts/compare_limits.py`. Rincian, sumber data, dan keterbatasannya ada di [docs/validasi-data-asli.md](docs/validasi-data-asli.md).
 
 ## Mulai cepat: daftar taruhan virtual (Excel)
 
@@ -63,7 +65,12 @@ Opsi `picks`:
 
 **Perhatikan:** tanpa `--no-record`, pilihan langsung dicatat sebagai taruhan virtual di ledger (status `dicatat`, lalu `menunggu hasil` setelah laga mulai). Daftar yang kosong adalah hasil yang wajar: tidak ada laga yang lolos aturan (edge minimal 4%, confidence minimal 0,6, dan batas risiko).
 
-**Mengganti modal awal** (sekarang Rp100.000): ubah `initial_bankroll` dan `min_stake` di `config.yaml`, buka ulang dashboard, lalu pilih **Reset akun** di tab Cek Skor. Stake terbesar hanya 2% modal, jadi `min_stake` harus jauh di bawahnya (sekarang Rp100); bila tidak, semua taruhan dilewati. Akun lama diarsipkan, tidak dihapus.
+**Mengganti modal atau batas taruhan** (sekarang modal Rp1.000.000, minimum Rp5.000 dan maksimum 10% modal per taruhan, 20% per hari): ubah `initial_bankroll`, `min_stake`, `max_stake_pct`, atau `max_daily_exposure_pct` di `config.yaml`, lalu jalankan ulang dashboard atau n8n. Bila modalnya berubah, pilih juga **Reset akun** di tab Cek Skor; akun lama diarsipkan, tidak dihapus.
+
+- Nilai sekarang juga batas keras di `src/edge_sim/common/config.py`: config bisa memperketatnya, tidak bisa melonggarkannya.
+- Stop-loss harian 5% hanya menahan taruhan baru setelah kerugiannya tercatat, jadi satu hari buruk bisa menghabiskan sekitar 20% modal.
+- Taruhan yang hitungannya di bawah minimum dilewati, bukan dinaikkan, karena itu berarti bertaruh lebih besar daripada anjuran Kelly.
+- `min_stake` harus jauh di bawah 10% modal; bila tidak, hampir semua taruhan dilewati.
 
 Lihat contoh formatnya di [contoh/contoh-daftar-taruhan-virtual.xlsx](contoh/contoh-daftar-taruhan-virtual.xlsx) (data sintetis, tim dan odds fiktif; dibuat oleh `scripts/make_example_excel.py`). Dari web, file yang sama bisa diunduh di `http://127.0.0.1:8000/api/picks.xlsx?days=2`; unduhan ini tidak mencatat apa pun.
 
@@ -143,7 +150,7 @@ Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/risk-sim -ContentType "
 
 Opsi: `--dataset`, `--leagues`, `--soccer-model poisson|elo|logistic`, `--basketball-model elo|logistic`, `--bankroll`, `--no-news`, `--start`, `--end` (format `YYYY-MM-DD`). Hasil (`report.md`, `summary.json`, `bets.csv`, `bankroll.png`, `calibration.png`) ada di `data/runs/bt-<tanggal-jam>/`.
 
-Dataset `sample` bersifat **sintetis** (liga `EPL-SIM`, `ISL-SIM`, `NBA-SIM`). Hasilnya hanya menguji bahwa mekanismenya bekerja, bukan bukti edge. Pada konfigurasi default, ROI-nya negatif (sekitar -9,3%) dan vonisnya "belum ada bukti edge".
+Dataset `sample` bersifat **sintetis** (liga `EPL-SIM`, `ISL-SIM`, `NBA-SIM`). Hasilnya hanya menguji bahwa mekanismenya bekerja, bukan bukti edge. Pada konfigurasi default, ROI-nya negatif dan vonisnya "belum ada bukti edge".
 
 - Buat ulang data contoh (menimpa `data/sample`): `python -m edge_sim sample-data --seed 2027`.
 - Dataset sendiri: taruh di `data/datasets/<nama>/`, lalu `backtest --dataset <nama>`.
@@ -154,17 +161,18 @@ Dataset `sample` bersifat **sintetis** (liga `EPL-SIM`, `ISL-SIM`, `NBA-SIM`). H
 
 ## API key (`.env`)
 
-Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat. Cara termudah mengisi dua kunci pertama adalah `isi_kunci.bat`: tempel kuncinya di jendela yang muncul. Kunci The Odds API langsung dicoba tanpa memakan kredit.
+Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat. Cara termudah mengisi tiga kunci pertama adalah `isi_kunci.bat`: tempel kuncinya di jendela yang muncul. Kunci The Odds API langsung dicoba tanpa memakan kredit; kunci Perplexity dicoba dengan satu jawaban pendek (di bawah $0,0001).
 
 | Variabel | Kegunaan |
 |---|---|
 | `ODDS_API_KEY` | [The Odds API](https://the-odds-api.com/): odds dan skor EPL, Championship, La Liga, NBA, serta Liga Champions |
 | `BALLDONTLIE_API_KEY` | [balldontlie](https://www.balldontlie.io/): riwayat NBA |
+| `PERPLEXITY_API_KEY` | [Perplexity API](https://docs.perplexity.ai/docs/getting-started/quickstart): berita dan LLM untuk News Agent. `isi_kunci.bat` sekaligus mengisi `LLM_PROVIDER` dan `LLM_MODEL` |
 | `THESPORTSDB_KEY` | Opsional untuk Championship, La Liga, Super League, dan Liga Champions; kosong = kunci publik `123` |
 | `POSTGRES_PASSWORD` | Wajib hanya untuk Docker (huruf dan angka saja) |
 | `DOCKER_OLLAMA_URL` | Docker memakai Ollama di PC: `http://host.docker.internal:11434` |
 | `APIFY_TOKEN` | Hanya bila memakai adapter Apify (atur juga `odds.apify.<LIGA>` di `config.yaml`; pakai `odds_format: american` bila actor mengirim +145 / -175) |
-| `LLM_PROVIDER`, `LLM_MODEL` | `ollama`, `openai`, atau `none` |
+| `LLM_PROVIDER`, `LLM_MODEL` | `ollama`, `perplexity`, `openai`, atau `none` |
 | `OLLAMA_URL`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` | Alamat dan kunci LLM |
 | `DATABASE_URL` | Kosong = SQLite `data/edge_sim.db`; Postgres: `postgresql+psycopg://...` |
 
@@ -216,11 +224,17 @@ Paket gratis The Odds API dihitung per kredit (1 kredit per region per market), 
 
 News Agent mencari info ketersediaan pemain. Dampaknya ke peluang dibatasi maksimal ±3 poin persen. LLM tidak menghitung odds, peluang, atau stake. Detail: [docs/news-agent.md](docs/news-agent.md).
 
-Urutannya: data cedera terstruktur FPL (EPL, 0 token), lalu RSS yang disaring, baru LLM. Untuk menghemat:
+Urutannya: data cedera terstruktur FPL (EPL, 0 token), lalu RSS dan pencarian berita yang disaring, baru LLM. Untuk menghemat:
 
 - `LLM_PROVIDER=none` mematikan LLM; data terstruktur FPL tetap berjalan.
 - Laga dilewati bila edge mustahil tercapai walau pergeseran maksimal, confidence rendah, atau belum ada odds.
-- Batas default: 5 artikel, 1.200 karakter, 220 token keluaran, anggaran 30.000 token/hari, cache 6 jam, dan cache verdict.
+- Batas default: 5 artikel, 1.200 karakter, 220 token keluaran, anggaran 30.000 token/hari, 60 pencarian/hari, cache 6 jam, dan cache verdict.
+
+**Perplexity API** (`LLM_PROVIDER=perplexity`) adalah pilihan yang paling berguna, karena ikut mencari beritanya. Pada 2 Januari 2027, RSS saja tidak memuat kabar cedera untuk satu pun dari 20 tim La Liga yang akan bertanding. Biayanya:
+
+- Pencarian: [$1 per 1.000 permintaan dengan mode cepat](https://docs.perplexity.ai/docs/getting-started/pricing), satu permintaan per tim. Batas 60 per hari (`max_searches_per_day`) berarti paling banyak $0,06 per hari.
+- LLM: `perplexity/deepseek-v4.1-flash-1214`, [$0,30 per 1 juta token masukan dan $1,20 per 1 juta token keluaran](https://docs.perplexity.ai/docs/orchestrator/models). Anggaran 30.000 token per hari berarti paling banyak $0,036 per hari.
+- Kredit API dibeli di [halaman penagihan](https://console.perplexity.ai/project/billing), [terpisah dari kredit Computer](https://www.perplexity.ai/help-center/en/articles/10354847-api-payment-and-billing) dan dari langganan. [Kredit gratis pendaftaran saja tidak membuka LLM-nya](https://docs.perplexity.ai/docs/getting-started/projects).
 
 Untuk LLM lokal, pasang [Ollama](https://ollama.com/) lalu `ollama pull qwen2.5:7b`. **Unduhannya sekitar 4,7 GB** ([halaman model Ollama](https://ollama.com/library/qwen2.5:7b)), jadi jangan dilakukan dengan data seluler.
 
@@ -353,7 +367,8 @@ Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 272 test lulus di Wi
 | Galat 429 / pemuatan lama | Batas laju sumber data; tunggu, jangan diulang terus |
 | Port sudah dipakai | `python -m edge_sim web --port 8080` |
 | Host ditolak | Set `EDGE_SIM_ALLOWED_HOSTS` (default `127.0.0.1,localhost,testserver`) |
-| News Agent gagal menghubungi LLM | Pastikan Ollama berjalan dan model sudah diunduh, atau `LLM_PROVIDER=none` |
+| News Agent gagal menghubungi LLM | Buka `isi_kunci.bat` untuk memakai Perplexity API, atau pastikan Ollama berjalan dan modelnya sudah diunduh, atau `LLM_PROVIDER=none` |
+| "kredit API habis atau belum diisi" | Isi kredit di [halaman penagihan API Perplexity](https://console.perplexity.ai/project/billing), lalu jalankan ulang |
 | Excel tidak bisa disimpan | Tutup file yang sedang terbuka atau pakai `--out` lain |
 
 Log ada di folder `logs/`.
@@ -363,8 +378,8 @@ Log ada di folder `logs/`.
 Jangan anggap hal berikut sudah terbukti bekerja:
 
 - Panggilan nyata ke balldontlie dan adapter Apify. Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga serta 18 dari 18 laga Liga Champions cocok dengan jadwal, dan closing odds serta skor enam laga Championship terambil. Biaya odds 1 kredit per liga.
-- LLM nyata: Ollama di PC ini maupun API kompatibel OpenAI.
-- Menjalankan kontainer di PC ini, termasuk Postgres dan bagian akhir `jalankan_n8n.bat` (menunggu layanan siap, memasang workflow). Image sudah terunduh dan terbangun, tetapi kontainer baru bisa menyala setelah Windows di-restart. Kedua workflow n8n sudah lulus impor dan eksekusi di n8n 3.7.9 (Docker, Linux) terhadap layanan tiruan. Langkah-langkahnya juga sudah diuji terhadap layanan asli tanpa n8n (`tests/test_n8n_flow.py`). Gabungan keduanya di Docker belum pernah dijalankan.
+- LLM lewat Ollama dan API kompatibel OpenAI. Perplexity sudah diuji pada 2 Januari 2027 dengan 4 laga La Liga: 8 dari 8 tim mendapat sinyal, biaya LLM sekitar $0,0002 per tim.
+- Jadwal harian n8n pukul 09.00 WIB. Workflow manualnya sudah diuji di PC ini pada 2 Januari 2027: semua kontainer menyala, dan webhook mengembalikan Excel daftar taruhan virtual dalam 6-8 detik, sudah termasuk berita dari Perplexity. Baris berstatus `usulan` belum dicatat; jadwal harian mencatat laga yang mulai dalam 24 jam berikutnya. Jadwalnya memakai langkah yang sama, tetapi belum pernah ditunggu sampai berjalan sendiri.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
 - Penjadwalan Task Scheduler/cron dan klien MCP pihak ketiga.
 - Keuntungan model pada uang sungguhan. Tidak ada bukti edge.

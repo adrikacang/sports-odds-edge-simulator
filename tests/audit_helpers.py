@@ -24,7 +24,9 @@ def make_settings(tmp_path, monkeypatch):
     settings = load_settings(ROOT / "config.yaml")
     settings.app.data_dir = str(tmp_path / "data")
     # Modal di config.yaml boleh diganti pengguna; angka di test tetap.
-    settings.app.initial_bankroll, settings.risk.min_stake = 10_000_000, 10_000
+    settings.app.initial_bankroll = 10_000_000
+    settings.risk.min_stake, settings.risk.max_stake_pct = 10_000, 0.02
+    settings.risk.max_daily_exposure_pct = 0.06
     return settings
 
 

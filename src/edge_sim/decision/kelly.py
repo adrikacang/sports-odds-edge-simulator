@@ -10,5 +10,5 @@ def kelly_fraction(p_model: float, odds: float) -> float:
     return 0.0 if value <= 0 else value / (odds - 1.0)
 
 
-def stake_fraction(p_model: float, odds: float, multiplier: float = 0.25, max_pct: float = 0.02) -> float:
+def stake_fraction(p_model: float, odds: float, multiplier: float, max_pct: float) -> float:
     return min(multiplier * kelly_fraction(p_model, odds), max_pct)

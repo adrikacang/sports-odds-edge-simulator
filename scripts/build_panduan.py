@@ -428,12 +428,12 @@ def build(out: Path, work: Path) -> None:
     doc.p("Kriteria Kelly memilih porsi modal yang memaksimalkan rata-rata pertumbuhan logaritmik bila peluang "
           "diketahui dengan benar [7]. Dengan b = o − 1:", keep=True)
     doc.eq("g", D("f"), "=p", W(" ln"), D("1+fb"), "+", D("1−p"), W(" ln"), D("1−f"), keep=True)
-    doc.eq(SP("f", "*"), "=", F("p⋅o−1", "o−1"), ",   ", W("stake"), "=", W("min"), D(["0.25", SP("f", "*"), ", 0.02"]))
+    doc.eq(SP("f", "*"), "=", F("p⋅o−1", "o−1"), ",   ", W("stake"), "=", W("min"), D([f"{CFG.risk.kelly_fraction:g}", SP("f", "*"), f", {CFG.risk.max_stake_pct:g}"]))
     rows = []
     for prob, odds in ((0.52, 2.10), (0.36, 3.00), (0.65, 1.80), (0.45, 2.00)):
         rows.append([pct(prob, 0), f"{odds:.2f}", pct(edge(prob, odds)), pct(kelly_fraction(prob, odds)),
-                     pct(stake_fraction(prob, odds))])
-    doc.table(["p model", "Odds", "Edge", "Kelly penuh", "Stake (0.25, maks 2%)"], rows, [2.5, 2.2, 2.5, 3.0, 4.2],
+                     pct(stake_fraction(prob, odds, CFG.risk.kelly_fraction, CFG.risk.max_stake_pct))])
+    doc.table(["p model", "Odds", "Edge", "Kelly penuh", f"Stake ({CFG.risk.kelly_fraction:g}, maks {pct(CFG.risk.max_stake_pct, 0)})"], rows, [2.5, 2.2, 2.5, 3.0, 4.2],
               "Edge negatif menghasilkan Kelly 0.")
     doc.p("Seperempat Kelly dipakai karena p hanyalah perkiraan; taruhan berlebih akibat p yang salah jauh lebih "
           "merugikan daripada taruhan yang terlalu kecil [8].")
@@ -442,7 +442,7 @@ def build(out: Path, work: Path) -> None:
     risk = CFG.risk
     engine = DecisionEngine(risk)
     bank = CFG.app.initial_bankroll
-    cands = [candidate(i, 0.56, 2.10) for i in range(1, 5)] + [candidate(5, 0.50, 2.05), candidate(6, 0.56, 2.10, 0.5)]
+    cands = [candidate(i, 0.62, 2.10) for i in range(1, 5)] + [candidate(5, 0.50, 2.05), candidate(6, 0.62, 2.10, 0.5)]
     decisions = engine.decide(cands, DayState(date(2026, 1, 10), bank), bank, bank)
     doc.h1("9. Batas risiko")
     doc.table(["Aturan", "Nilai"],
@@ -493,7 +493,7 @@ def build(out: Path, work: Path) -> None:
         pnl = stake * (odds - 1) if won else -stake
         return BetRecord(dec, T0, None, None, 0, 0, won, pnl, T0, equity_after)
 
-    unit = bank * CFG.risk.max_stake_pct
+    unit = bank * 0.02  # contoh: 2% modal per taruhan
     spec = [(unit, 2.10, True), (unit, 2.40, False), (unit, 1.90, False), (unit, 3.00, False), (unit, 2.20, True)]
     equity, bets, curve = bank, [], [bank]
     for stake, odds, won in spec:
@@ -598,15 +598,15 @@ def build(out: Path, work: Path) -> None:
 
     # 15 (angka dari docs/validasi-data-asli.md: backtest dan scripts/analyze_historical_odds.py)
     doc.h1("15. Hasil uji pada data nyata")
-    doc.p("Backtest walk-forward dengan parameter bawaan pada odds penutupan (closing) sungguhan: EPL 2005-2015 "
+    doc.p("Backtest walk-forward pada odds closing sungguhan, 1 unit per pilihan (ROI datar): EPL 2005-2015 "
           "(3.516 laga, sumber Beat The Bookie, CC BY-SA 4.0) dan NBA 2011-2022 (13.819 laga). Brier lebih kecil "
-          "berarti peluang lebih akurat.", keep=True)
-    doc.table(["Data dan model", "ROI", "Brier model", "Brier closing"],
-              [["EPL, Poisson (bawaan)", "-14.6%", "0.575", "0.563"],
-               ["EPL, Elo", "-22.1%", "0.581", "0.563"],
-               ["EPL, logistik", "-16.1%", "0.585", "0.563"],
-               ["NBA, Elo (bawaan)", "-6.7%", "0.431", "0.409"],
-               ["NBA, logistik", "-7.9%", "0.428", "0.409"]],
+          "berarti lebih akurat.", keep=True)
+    doc.table(["Data dan model", "ROI datar", "Brier model", "Brier closing"],
+              [["EPL, Poisson (bawaan)", "-16.0%", "0.575", "0.563"],
+               ["EPL, Elo", "-19.1%", "0.581", "0.563"],
+               ["EPL, logistik", "-17.1%", "0.585", "0.563"],
+               ["NBA, Elo (bawaan)", "-3.7%", "0.431", "0.409"],
+               ["NBA, logistik", "-3.6%", "0.428", "0.409"]],
               [6.0, 2.4, 2.8, 2.8],
               note="Keterbatasan: hanya odds closing, data berakhir 2022, Super League Indonesia tidak diuji.")
     doc.p("Artinya tidak ada bukti edge. Pada laga yang dipilih model, peluang menurut model jauh di atas peluang "

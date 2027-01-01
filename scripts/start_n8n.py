@@ -33,6 +33,7 @@ HEALTH = {
     "n8n": "http://127.0.0.1:5678/healthz/readiness",  # /healthz saja sudah 200 sebelum databasenya siap
 }
 START_TIMEOUT = 180  # detik; image sudah siap, jadi lebih lama dari ini berarti macet
+HEALTH_TIMEOUT = 15  # detik; layanan berita ikut mencari LLM, dan itu butuh sekitar 4 detik bila LLM-nya tidak ada
 STUCK = """
 Docker tidak bisa menyalakan kontainer. Di Windows, periksa fitur virtualisasinya:
   1. Buka "Turn Windows features on or off", centang "Virtual Machine Platform" dan
@@ -120,7 +121,7 @@ def wait_until_healthy(limit: float = 180) -> None:
     while waiting and time.monotonic() < deadline:
         for name, url in list(waiting.items()):
             try:
-                with urlopen(url, timeout=3) as reply:
+                with urlopen(url, timeout=HEALTH_TIMEOUT) as reply:
                     if reply.status == 200:
                         print(f"  {name}: siap")
                         del waiting[name]

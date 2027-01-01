@@ -10,9 +10,9 @@ from fastapi.testclient import TestClient
 from edge_sim.common.config import LeagueCfg, NewsCfg, Settings
 from edge_sim.common.schemas import Match, Sport
 from edge_sim.news import api, mcp_server
-from edge_sim.news.harness import BUDGET_ERROR, NewsHarness, llm_status
-from edge_sim.news.sources import FPL_URL, fpl_availability, parse_feed
-from edge_sim.news.trim import build_text, relevant_articles
+from edge_sim.news.harness import BUDGET_ERROR, SEARCH_LIMIT_ERROR, NewsHarness, llm_status
+from edge_sim.news.sources import FPL_URL, fpl_availability, parse_feed, parse_results
+from edge_sim.news.trim import build_text, focus, relevant_articles
 
 NOW = datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
 FEED = "https://feed.test/rss"
@@ -173,6 +173,70 @@ def test_budget_blocks_llm(tmp_path):
     llm = Llm(GOOD)
     result = harness(tmp_path, llm, daily_token_budget=100).get_match_signals(match())
     assert not llm.prompts and result.errors == [BUDGET_ERROR]
+
+
+def found(**item):
+    return {"results": [{"title": "Arsenal injury list", "url": "https://cedera.test/arsenal",
+                         "snippet": "Bukayo Saka is ruled out", "date": "2026-12-31", **item}]}
+
+
+class Search:
+    def __init__(self, reply):
+        self.reply, self.queries = reply, []
+
+    def __call__(self, query):
+        self.queries.append(query)
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+
+def searching(tmp_path, llm, search, **news):
+    """RSS kosong, jadi satu-satunya sumber berita adalah pencarian."""
+    return NewsHarness(settings(tmp_path, **news), llm=llm, fetch=Fetch({FEED: rss()}), search=search,
+                       cache_dir=tmp_path / "cache", now=lambda: NOW)
+
+
+def test_search_feeds_the_llm_once_per_team_and_is_cached(tmp_path):
+    llm, search = Llm(GOOD), Search(found())
+    news = searching(tmp_path, llm, search)
+    first = news.get_match_signals(match())
+    assert search.queries == ["Arsenal injury team news", "Chelsea injury team news"]
+    assert first.searches == 2 and first.llm_calls == 1  # hasilnya tidak menyebut Chelsea
+    (signal,) = first.signals
+    assert signal.absent_players == ["Bukayo Saka"] and signal.sources == ["https://cedera.test/arsenal"]
+    again = news.get_match_signals(match())
+    assert len(search.queries) == 2 and again.searches == 0 and again.signals
+
+
+def test_search_stops_at_the_daily_limit(tmp_path):
+    search = Search(found())
+    result = searching(tmp_path, Llm(GOOD), search, max_searches_per_day=1).get_match_signals(match())
+    assert len(search.queries) == 1 and result.signals
+    assert result.errors == [SEARCH_LIMIT_ERROR]
+
+
+def test_failed_search_is_reported_and_the_match_continues(tmp_path):
+    result = searching(tmp_path, Llm(GOOD), Search(OSError("putus"))).get_match_signals(match())
+    assert result.errors == ["pencarian berita gagal: putus"] and not result.signals
+
+
+def test_snippet_keeps_the_news_and_drops_titles_bylines_and_menus():
+    snippet = """Saka Injury: Out a month | RotoWire
+# Saka Injury: Out a month
+Written by RotoWire Staff
+- Team News
+...
+Arsenal host Chelsea on Saturday.
+Saka is sidelined with a hamstring problem."""
+    assert focus("Saka Injury: Out a month", snippet) == (
+        "Saka is sidelined with a hamstring problem. Arsenal host Chelsea on Saturday.")
+
+
+def test_search_results_need_a_date_to_prove_they_are_fresh():
+    undated, updated = found(date=None), found(date=None, last_updated="2026-12-30")
+    assert parse_results(undated) == [] and parse_results({}) == []
+    assert parse_results(updated)[0].published == datetime(2026, 12, 30, tzinfo=timezone.utc)
 
 
 def test_provider_none_never_calls(tmp_path):
