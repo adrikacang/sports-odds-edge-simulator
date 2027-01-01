@@ -462,9 +462,11 @@ def build(out: Path, work: Path) -> None:
                 "pasang" if x.action == "bet" else {"exposure": "lewati: eksposur", "edge": "lewati: edge",
                                                     "confidence": "lewati: confidence"}.get(x.reason_code, x.reason_code)]
                for x in decisions], [2.3, 1.6, 1.7, 2.0, 3.0, 4.4])
+    loss = bank * risk.daily_stop_loss_pct
     stopped = engine.decide([candidate(1, 0.56, 2.10)],
-                            DayState(date(2026, 1, 10), bank, realized_pnl=-500_000), bank - 500_000, bank - 500_000)[0]
-    doc.p(f"Bila rugi terealisasi hari itu sudah {rp(500_000)} (5% modal awal hari), taruhan berikutnya menjadi "
+                            DayState(date(2026, 1, 10), bank, realized_pnl=-loss), bank - loss, bank - loss)[0]
+    doc.p(f"Bila rugi terealisasi hari itu sudah {rp(loss)} ({pct(risk.daily_stop_loss_pct, 0)} modal awal hari), "
+          "taruhan berikutnya menjadi "
           f"'{stopped.action}' dengan alasan: {stopped.alasan}. Hari dihitung menurut zona {CFG.app.timezone}. "
           "Stop-loss hanya menghitung rugi dari taruhan yang sudah selesai, jadi taruhan yang masih terbuka tetap "
           "bisa kalah setelahnya.")
@@ -491,8 +493,8 @@ def build(out: Path, work: Path) -> None:
         pnl = stake * (odds - 1) if won else -stake
         return BetRecord(dec, T0, None, None, 0, 0, won, pnl, T0, equity_after)
 
-    spec = [(200_000, 2.10, True), (200_000, 2.40, False), (200_000, 1.90, False), (200_000, 3.00, False),
-            (200_000, 2.20, True)]
+    unit = bank * CFG.risk.max_stake_pct
+    spec = [(unit, 2.10, True), (unit, 2.40, False), (unit, 1.90, False), (unit, 3.00, False), (unit, 2.20, True)]
     equity, bets, curve = bank, [], [bank]
     for stake, odds, won in spec:
         equity += stake * (odds - 1) if won else -stake
