@@ -4,7 +4,7 @@ Satu backtest walk-forward bawaan per (dataset, model) menghasilkan peluang mode
 min_edge dan campuran model+pasar (shrinkage) dihitung dari peluang itu dengan STAKE DATAR
 (1 unit per laga, tanpa bankroll/batas harian) agar tidak terpotong saat bankroll virtual habis.
 
-Pakai: python scripts/analyze_historical_odds.py   (jalankan import_historical_odds.py dahulu)
+Pakai: python scripts/analyze_historical_odds.py [nama_dataset ...]   (jalankan import_historical_odds.py dahulu)
 Keluaran: data/datasets/_analysis/hasil.json dan hasil.md
 """
 
@@ -39,10 +39,18 @@ DATASETS = {
                               "test": range(2011, 2015), "min_bets": 100},
     "nba_2011_2022_closing": {"models": ["elo", "logistic"], "tune": range(2011, 2017),
                               "test": range(2017, 2022), "min_bets": 300},
+    "championship_2005_2015_closing": {"models": ["poisson", "elo", "logistic"], "tune": range(2005, 2010),
+                                       "test": range(2011, 2015), "min_bets": 100},
+    "laliga_2005_2015_closing": {"models": ["poisson", "elo", "logistic"], "tune": range(2005, 2010),
+                                 "test": range(2011, 2015), "min_bets": 100},
     # Terlalu pendek untuk dibagi: parameter diambil dari periode tune EPL 2005-2010.
     "epl_2015_16_prematch": {"models": ["poisson", "elo", "logistic"], "tune": None,
                              "test": range(2015, 2016), "min_bets": 0},
 }
+
+
+def model_arg(name: str, model: str) -> dict:
+    return {"basketball_model" if name.startswith("nba") else "soccer_model": model}
 
 
 def season_of(moment, sport: str) -> int:
@@ -55,8 +63,7 @@ def season_of(moment, sport: str) -> int:
 
 def collect(name: str, model: str, data, settings) -> list[dict]:
     """Jalankan engine bawaan, lalu satukan peluang, odds, dan hasil tiap laga."""
-    kwargs = {"soccer_model": model} if name.startswith("epl") else {"basketball_model": model}
-    result = run_backtest(data.matches, data.quotes, data.signals, settings, **kwargs)
+    result = run_backtest(data.matches, data.quotes, data.signals, settings, **model_arg(name, model))
     matches = {m.match_id: m for m in data.matches}
     rows = []
     for pred, decision in zip(result.predictions, result.decisions):
@@ -148,14 +155,12 @@ def scores(rows: list[dict], weight: float = 1.0) -> dict:
 
 def per_season(name: str, model: str, data, settings, rows: list[dict]) -> list[dict]:
     """Per musim: (a) perilaku default dengan bankroll baru tiap musim, (b) stake datar, (c) Brier."""
-    sport = "soccer" if name.startswith("epl") else "basketball"
     out = []
     for season in sorted({r["season"] for r in rows}):
         subset = [r for r in rows if r["season"] == season]
         ids = {r["id"] for r in subset}
         quotes = {k: v for k, v in data.quotes.items() if k in ids}  # riwayat latih tetap lengkap
-        kwargs = {"soccer_model": model} if sport == "soccer" else {"basketball_model": model}
-        result = run_backtest(data.matches, quotes, data.signals, settings, **kwargs)
+        result = run_backtest(data.matches, quotes, data.signals, settings, **model_arg(name, model))
         staked = sum(b.decision.stake for b in result.bets)
         flat = bet_summary(flat_bets(subset, settings))
         score = scores(subset)
@@ -177,7 +182,7 @@ def max_price_rows(rows: list[dict]) -> tuple[list[dict], int]:
     best = {}
     with gzip.open(imp.RAW / "btb_closing_odds.csv.gz", "rt", encoding="utf-8", errors="replace") as handle:
         for row in csv.DictReader(handle):
-            if row["league"] != imp.EPL_LABEL:
+            if row["league"] != imp.FOOTBALL["EPL"]:
                 continue
             key = (row["match_date"], imp.make_match_id(
                 "EPL", imp.datetime.fromisoformat(row["match_date"]), row["home_team"], row["away_team"]))
@@ -214,10 +219,17 @@ def main() -> None:
         return baseline()
     settings = load_settings()
     OUT.mkdir(parents=True, exist_ok=True)
-    report, tuned_epl = {}, {}
+    chosen = [a for a in sys.argv[1:] if not a.startswith("-")]
+    if unknown := set(chosen) - set(DATASETS):
+        raise SystemExit(f"dataset tidak dikenal: {', '.join(sorted(unknown))}")
+    stored = OUT / "hasil.json"  # dataset yang tidak dipilih mempertahankan hasil lamanya
+    report = json.loads(stored.read_text(encoding="utf-8")) if chosen and stored.is_file() else {}
+    tuned_epl = {m: item.get("best_roi") for m, item in report.get("epl_2005_2015_closing", {}).items()}
     for name, cfg in DATASETS.items():
+        if chosen and name not in chosen:
+            continue
         data = load_dataset(ROOT / "data" / "datasets" / name)
-        entry = report.setdefault(name, {})
+        entry = report[name] = {}
         all_rows = {}
         for model in cfg["models"]:
             print(name, model, flush=True)
@@ -243,11 +255,11 @@ def main() -> None:
                 if name.startswith("epl"):
                     tuned_epl[model] = best
             else:
-                chosen = tuned_epl.get(model)
-                if chosen:
+                tuned = tuned_epl.get(model)
+                if tuned:
                     item["tuned_from_2005_2010"] = {
-                        "w": chosen["w"], "edge": chosen["edge"],
-                        "result": bet_summary(flat_bets(rows, settings, chosen["w"], chosen["edge"]))}
+                        "w": tuned["w"], "edge": tuned["edge"],
+                        "result": bet_summary(flat_bets(rows, settings, tuned["w"], tuned["edge"]))}
                 item["grid"] = [{"w": w, "edge": e, "test": bet_summary(flat_bets(rows, settings, w, e))}
                                 for w in WEIGHTS for e in EDGES]
                 every = [(r["odds"][k] / r["odds_closing"][k] - 1, r["odds"][k] * r["closing"][k] - 1)

@@ -17,7 +17,7 @@ from ..common.config import Settings, load_settings
 from ..common.logging import get_logger
 from ..common.schemas import Candidate, Decision, Match, NewsSignal, OddsQuote, Sport
 from ..common.teams import slug
-from ..data_sources.history import HistoryStore, make_match, merge_matches, season_start_year
+from ..data_sources.history import HistoryStore, fixture_key, make_match, merge_matches, season_start_year
 from ..data_sources.http import Fetch, SourceError, http_fetch
 from ..data_sources.odds_providers import ApifyOdds, TheOddsApi
 from ..decision.engine import DecisionEngine
@@ -95,12 +95,15 @@ class LiveService:
 
     def schedule(self, league: str) -> list[Match]:
         """Riwayat + jadwal dari berkas, ditambah laga yang hanya diketahui dari sumber odds."""
-        history = self.history.load(league).matches
+        data = self.history.load(league)
+        history, postponed = data.matches, set(data.postponed)
         by_pair: dict[tuple[str, str], list[Match]] = {}
         for m in history:
             by_pair.setdefault((slug(m.home_team), slug(m.away_team)), []).append(m)
 
         def superseded(match: Match) -> bool:
+            if match.sport is Sport.SOCCER and fixture_key(match) in postponed:
+                return True
             for other in by_pair.get((slug(match.home_team), slug(match.away_team)), []):
                 if abs(other.kickoff - match.kickoff) <= match.sport.fixture_tolerance:
                     return True
@@ -162,15 +165,27 @@ class LiveService:
     def stale(self, quote: OddsQuote) -> bool:
         return self.now() - quote.captured_at > timedelta(hours=self.settings.odds.max_age_hours)
 
-    def sync_odds(self, league: str, force: bool = False) -> str | None:
-        """Ambil odds dari penyedia (dengan cache). Return pesan error bila gagal."""
+    def _no_match_within(self, league: str, days: float) -> bool:
+        """Benar bila jadwal yang termuat menjangkau melewati rentang ini dan memang kosong di dalamnya."""
+        now = self.now()
+        end = now + timedelta(days=days)
+        ahead = [m.kickoff for m in self.schedule(league) if not m.finished and m.kickoff > now]
+        return bool(ahead) and min(ahead) > end
+
+    def sync_odds(self, league: str, days: float) -> str | None:
+        """Ambil odds dari penyedia (dengan cache). Return pesan error bila gagal.
+
+        Tiap panggilan memakai kredit API, jadi liga tanpa laga dalam `days` hari ke depan dilewati.
+        """
         provider = self.provider(league)
         if provider is None:
             return None
         now = self.now()
         last = self._synced.get(league)
-        if not force and last and now - last[0] < timedelta(minutes=self.settings.odds.cache_minutes):
+        if last and now - last[0] < timedelta(minutes=self.settings.odds.cache_minutes):
             return last[1]
+        if self._no_match_within(league, days):
+            return None
         cfg = self.league(league)
         try:
             events = provider.odds(cfg.odds_api_key or league, cfg.sport)
@@ -226,7 +241,7 @@ class LiveService:
     def odds_table(self, league: str, days: float = 7) -> dict:
         """Odds terbaru per laga beserta peluang tersirat, peluang tanpa margin, dan margin bandar."""
         self.league(league)
-        error = self.sync_odds(league)
+        error = self.sync_odds(league, days)
         rows = []
         for match in self.upcoming_matches(league, days):
             found = self.current_odds(match.match_id)
@@ -347,7 +362,7 @@ class LiveService:
 
     def upcoming(self, league: str, days: float = 7) -> dict:
         self.league(league)
-        error = self.sync_odds(league)
+        error = self.sync_odds(league, days)
         data = self.history.load(league)
         notes = [note for note in (error, data.note) if note]
         if not data.matches:
@@ -444,7 +459,7 @@ class LiveService:
         errors: list[str] = []
         for key in [league] if league else list(self.settings.leagues):
             self.league(key)
-            error = self.sync_odds(key)
+            error = self.sync_odds(key, days)
             if error:
                 errors.append(error)
             for match in self.upcoming_matches(key, days):
@@ -748,7 +763,7 @@ class LiveService:
         targets, skipped = [], []
         for key in [league] if league else list(self.settings.leagues):
             self.league(key)
-            self.sync_odds(key)
+            self.sync_odds(key, days)
             for match in self.upcoming_matches(key, days):
                 reason = self.news_filter(match)
                 if reason:

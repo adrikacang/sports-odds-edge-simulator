@@ -16,7 +16,9 @@ USER_AGENT = "edge-sim-research/0.1 (riset simulasi pribadi)"
 
 
 class SourceError(RuntimeError):
-    pass
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after  # detik, dari header Retry-After
 
 
 @dataclass
@@ -47,5 +49,6 @@ def http_fetch(
     except httpx.HTTPError as exc:
         raise SourceError(f"{type(exc).__name__} saat mengakses {where}") from None
     if response.status_code >= 400:
-        raise SourceError(f"HTTP {response.status_code} dari {where}")
+        wait = response.headers.get("retry-after", "")
+        raise SourceError(f"HTTP {response.status_code} dari {where}", float(wait) if wait.isdigit() else None)
     return Reply(response.text, {k.lower(): v for k, v in response.headers.items()})

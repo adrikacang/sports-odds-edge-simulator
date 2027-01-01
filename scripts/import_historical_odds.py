@@ -1,7 +1,8 @@
 """Impor data historis NYATA (hasil + odds) ke format data/datasets/<nama>/.
 
 Sumber (bukan football-data.co.uk maupun salinannya):
-- EPL: "Beat The Bookie: Odds Series Football Dataset" (Kaunitz, Zhong, Kreiner), Kaggle, CC BY-SA 4.0
+- EPL, Championship, La Liga: "Beat The Bookie: Odds Series Football Dataset" (Kaunitz, Zhong, Kreiner),
+  Kaggle, CC BY-SA 4.0
 - NBA: flancast90/sportsbookreview-scraper, data/nba_archive_10Y.json, GitHub, lisensi MIT
 
 Pakai:  python scripts/import_historical_odds.py            (file mentah sudah ada)
@@ -40,7 +41,8 @@ SOURCES = {
         "https://raw.githubusercontent.com/flancast90/sportsbookreview-scraper/main/data/nba_archive_10Y.json"
     ),  # 7,1 MB (sekitar 0,7 MB bila terkompresi)
 }
-EPL_LABEL = "England: Premier League"
+FOOTBALL = {"EPL": "England: Premier League", "CHAMPIONSHIP": "England: Championship",
+            "LALIGA": "Spain: Primera Division"}  # kode liga -> label di sumber
 LEAD = timedelta(minutes=60)
 MIN_BOOKS = 3
 # Jam pada odds_series_matches cocok dengan waktu Eropa Tengah (12:45 UK tertulis 13:45). Ini inferensi.
@@ -118,21 +120,22 @@ def _quote(match: Match, kind: str, book: str, prices) -> OddsQuote:
                      home=home, draw=draw, away=away)
 
 
-def _epl_match(kickoff: datetime, home: str, away: str, home_score, away_score) -> Match:
-    return Match(match_id=make_match_id("EPL", kickoff, home, away), league="EPL", sport="soccer",
+def _football_match(league: str, kickoff: datetime, home: str, away: str, home_score, away_score) -> Match:
+    return Match(match_id=make_match_id(league, kickoff, home, away), league=league, sport="soccer",
                  kickoff=kickoff, home_team=home, away_team=away,
                  home_score=int(home_score), away_score=int(away_score))
 
 
-def epl_closing() -> tuple[Dataset, dict]:
+def football_closing(league: str) -> tuple[Dataset, dict]:
     """2005-2015: hanya closing odds (rata-rata antar bandar). Taruhan disimulasikan pada harga closing."""
     matches, quotes, dropped = [], {}, 0
     with gzip.open(RAW / "btb_closing_odds.csv.gz", "rt", encoding="utf-8", errors="replace") as handle:
         for row in csv.DictReader(handle):
-            if row["league"] != EPL_LABEL:
+            if row["league"] != FOOTBALL[league]:
                 continue
             kickoff = datetime.fromisoformat(row["match_date"]).replace(hour=15, tzinfo=timezone.utc)
-            match = _epl_match(kickoff, row["home_team"], row["away_team"], row["home_score"], row["away_score"])
+            match = _football_match(league, kickoff, row["home_team"], row["away_team"],
+                                    row["home_score"], row["away_score"])
             matches.append(match)
             prices = tuple(float(row[f"avg_odds_{k}"]) for k in ("home_win", "draw", "away_win"))
             if min(prices) <= 1.0 or not 0.0 <= overround(prices) <= 0.15 or int(row["n_odds_draw"]) < MIN_BOOKS:
@@ -152,7 +155,7 @@ def epl_prematch(history: list[Match]) -> tuple[Dataset, dict]:
         info = {}
         for raw in reader:
             row = dict(zip(head, (v.strip() for v in raw)))
-            if row["league"] == EPL_LABEL:
+            if row["league"] == FOOTBALL["EPL"]:
                 info[row["match_id"]] = row
     series = {}
     with gzip.open(RAW / "btb_odds_series.csv.gz", "rt", encoding="utf-8", errors="replace") as handle:
@@ -165,7 +168,8 @@ def epl_prematch(history: list[Match]) -> tuple[Dataset, dict]:
     for key, row in info.items():
         local = datetime.fromisoformat(row["match_datetime"]).replace(tzinfo=SERIES_TZ)
         home_score, away_score = row["score"].split(":")
-        match = _epl_match(local.astimezone(timezone.utc), row["home_team"], row["away_team"], home_score, away_score)
+        match = _football_match("EPL", local.astimezone(timezone.utc), row["home_team"], row["away_team"],
+                                home_score, away_score)
         matches.append(match)
         prices = series.get(key)
         early, late = (snapshot(prices, 70), snapshot(prices, 71)) if prices else (None, None)
@@ -226,10 +230,12 @@ def main() -> None:
     missing = [name for name in SOURCES if not (RAW / name).is_file()]
     if missing:
         raise SystemExit(f"File mentah belum ada di {RAW}: {', '.join(missing)} (jalankan dengan --download)")
-    closing, stats_closing = epl_closing()
+    closing, stats_closing = football_closing("EPL")
     built = {
         "epl_2005_2015_closing": (closing, stats_closing),
         "epl_2015_16_prematch": epl_prematch(closing.matches),
+        "championship_2005_2015_closing": football_closing("CHAMPIONSHIP"),
+        "laliga_2005_2015_closing": football_closing("LALIGA"),
         "nba_2011_2022_closing": nba_closing(),
     }
     for name, (dataset, stats) in built.items():

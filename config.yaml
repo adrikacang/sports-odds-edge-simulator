@@ -20,6 +20,28 @@ leagues:
       - https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml
       - https://www.theguardian.com/football/premierleague/rss
       - https://www.skysports.com/rss/11095
+  CHAMPIONSHIP:
+    name: EFL Championship (Inggris)
+    sport: soccer
+    odds_api_key: soccer_efl_champ
+    thesportsdb_id: 4329        # jadwal dan skor musim berjalan
+    openfootball: en.2
+    history_seasons: [2024, 2025, 2026]
+    rss:
+      - https://feeds.bbci.co.uk/sport/football/championship/rss.xml
+      - https://www.theguardian.com/football/championship/rss
+      - https://www.skysports.com/rss/11688
+  LALIGA:
+    name: La Liga (Spanyol)
+    sport: soccer
+    odds_api_key: soccer_spain_la_liga
+    thesportsdb_id: 4335
+    openfootball: es.1
+    openfootball_timezone: Europe/Madrid
+    history_seasons: [2024, 2025, 2026]
+    rss:
+      - https://feeds.bbci.co.uk/sport/football/spanish-la-liga/rss.xml
+      - https://www.theguardian.com/football/laligafootball/rss
   ISL:
     name: Super League Indonesia
     sport: soccer

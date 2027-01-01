@@ -38,6 +38,27 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "Hull City": ("Hull",),
     "Luton Town": ("Luton",),
     "Aston Villa": ("Villa",),
+    # Championship
+    "Birmingham City": ("Birmingham",),
+    "Blackburn Rovers": ("Blackburn",),
+    "Bolton Wanderers": ("Bolton",),
+    "Cardiff City": ("Cardiff",),
+    "Charlton Athletic": ("Charlton",),
+    "Norwich City": ("Norwich",),
+    "Preston North End": ("Preston",),
+    "Queens Park Rangers": ("QPR",),
+    "Sheffield United": ("Sheff Utd",),
+    "Sheffield Wednesday": ("Sheff Wed",),
+    "Stoke City": ("Stoke",),
+    "Swansea City": ("Swansea",),
+    "West Bromwich Albion": ("West Brom",),
+    # La Liga
+    "Athletic Bilbao": ("Athletic Club",),
+    "Atlético Madrid": ("Atlético", "Atleti"),
+    "Barcelona": ("Barça",),
+    "Celta Vigo": ("Celta",),
+    "Rayo Vallecano": ("Rayo",),
+    "Real Betis": ("Betis",),
     "Borneo Samarinda": ("Borneo FC",),
     "Portland Trail Blazers": ("Trail Blazers", "Blazers"),
 }
@@ -52,6 +73,7 @@ def team_aliases(team: str, sport: str = "soccer") -> list[str]:
             names.add(words[-1])  # Lakers, Celtics, ...
         elif words[0].startswith(("Pers", "PS")) or words[0] == "Arema":
             names.add(words[0])  # Persib, Persija, PSM, ...
+    names |= {_unaccent(n) for n in names}  # media berbahasa Inggris menulis "Atletico", "Malaga"
     return sorted((n for n in names if n), key=len, reverse=True)
 
 
@@ -70,8 +92,12 @@ def clean_text(raw: str) -> str:
     return " ".join(text.split())
 
 
+def _unaccent(text: str) -> str:
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+
+
 def fold(text: str) -> str:
-    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return _unaccent(text).lower()
 
 
 def _same_title(a: str, b: str) -> bool:

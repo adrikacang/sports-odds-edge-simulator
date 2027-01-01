@@ -29,6 +29,49 @@ _ALIASES: dict[str, str] = {
     "sheffield utd": "Sheffield United",
     "bournemouth": "Bournemouth",
     "sunderland": "Sunderland",
+    # Championship
+    "qpr": "Queens Park Rangers",
+    "west brom": "West Bromwich Albion",
+    "sheffield wed": "Sheffield Wednesday",
+    "birmingham": "Birmingham City",
+    "blackburn": "Blackburn Rovers",
+    "bolton": "Bolton Wanderers",
+    "cardiff": "Cardiff City",
+    "charlton": "Charlton Athletic",
+    "derby": "Derby County",
+    "lincoln": "Lincoln City",
+    "norwich": "Norwich City",
+    "oxford": "Oxford United",
+    "plymouth": "Plymouth Argyle",
+    "preston": "Preston North End",
+    "stoke": "Stoke City",
+    "swansea": "Swansea City",
+    # La Liga: nama resmi (openfootball) dan nama pendek (TheSportsDB, The Odds API)
+    "alaves": "Alavés",
+    "deportivo alaves": "Alavés",
+    "almeria": "Almería",
+    "athletic club": "Athletic Bilbao",
+    "atletico madrid": "Atlético Madrid",
+    "atletico de madrid": "Atlético Madrid",
+    "club atletico de madrid": "Atlético Madrid",
+    "cadiz": "Cádiz",
+    "celta": "Celta Vigo",
+    "celta de vigo": "Celta Vigo",
+    "deportivo la coruna": "Deportivo La Coruña",
+    "deportivo de la coruna": "Deportivo La Coruña",
+    "deportivo de a coruna": "Deportivo La Coruña",
+    "espanyol de barcelona": "Espanyol",
+    "leganes": "Leganés",
+    "malaga": "Málaga",
+    "racing santander": "Racing Santander",
+    "racing de santander": "Racing Santander",
+    "real racing club de santander": "Racing Santander",
+    "rayo vallecano de madrid": "Rayo Vallecano",
+    "betis": "Real Betis",
+    "real betis balompie": "Real Betis",
+    "oviedo": "Real Oviedo",
+    "real sociedad de futbol": "Real Sociedad",
+    "valladolid": "Real Valladolid",
     # NBA
     "la clippers": "Los Angeles Clippers",
     "la lakers": "Los Angeles Lakers",
@@ -37,7 +80,8 @@ _ALIASES: dict[str, str] = {
 # Julukan yang juga dipakai tim cabang lain (San Antonio Spurs).
 _SOCCER_ALIASES: dict[str, str] = {"spurs": "Tottenham Hotspur"}
 
-_DROP_TOKENS = {"fc", "afc", "cf"}
+# Singkatan bentuk klub, termasuk awalan Spanyol (RC Celta, UD Las Palmas, CA Osasuna).
+_DROP_TOKENS = {"fc", "afc", "cf", "ca", "cd", "rc", "rcd", "sd", "ud"}
 
 
 def _key(name: str) -> str:
@@ -48,7 +92,7 @@ def _key(name: str) -> str:
 
 
 def canonical_team(name: str, sport: str | None = None) -> str:
-    """Nama baku. Nama yang tidak dikenal dikembalikan tanpa akhiran FC/AFC."""
+    """Nama baku. Nama yang tidak dikenal dikembalikan tanpa singkatan klub (FC, AFC, UD, ...)."""
     key = _key(name)
     if key in _ALIASES:
         return _ALIASES[key]

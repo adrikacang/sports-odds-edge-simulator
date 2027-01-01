@@ -23,7 +23,7 @@ def _service() -> LiveService:
 
 @mcp.tool()
 def get_odds(league: str, days: float = 7) -> dict:
-    """Odds terbaru laga mendatang (EPL, ISL, NBA) beserta peluang tanpa margin."""
+    """Odds terbaru laga mendatang per kode liga di config.yaml (mis. EPL, LALIGA) beserta peluang tanpa margin."""
     return _service().odds_table(league, days)
 
 

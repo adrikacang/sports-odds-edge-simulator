@@ -1,6 +1,6 @@
 # Sports Odds Edge Simulator
 
-Simulator untuk belajar dan meneliti apakah sebuah model bisa menemukan "edge" terhadap odds bandar pada EPL, Super League Indonesia, dan NBA.
+Simulator untuk belajar dan meneliti apakah sebuah model bisa menemukan "edge" terhadap odds bandar pada EPL, EFL Championship, La Liga, Super League Indonesia, dan NBA.
 
 **Mode simulasi saja.** Semua uang adalah modal virtual. Aplikasi tidak pernah memasang taruhan ke bandar mana pun. Pada uji data nyata, model bawaan **rugi** (lihat di bawah), jadi keluarannya bukan saran untuk bertaruh uang asli.
 
@@ -11,6 +11,8 @@ Penjelasan rumus (margin, Elo, Poisson + Dixon-Coles, regresi logistik, edge, Ke
 | Data (closing odds) | Model bawaan | ROI backtest | Brier model / odds pasar |
 |---|---|---|---|
 | EPL 2005-2015, 3.516 laga | Poisson | -14,6% | 0,575 / 0,563 |
+| Championship 2005-2015, 5.198 laga | Poisson | -9,3% | 0,640 / 0,632 |
+| La Liga 2005-2015, 3.558 laga | Poisson | -28,3% | 0,588 / 0,572 |
 | NBA 2011-2022, 13.819 laga | Elo | -6,7% | 0,431 / 0,409 |
 
 Brier lebih kecil lebih baik. Tidak ada bukti edge: selisih model terhadap pasar yang tampak seperti edge ternyata kesalahan model. Rincian, sumber data, dan keterbatasannya ada di [docs/validasi-data-asli.md](docs/validasi-data-asli.md).
@@ -27,7 +29,7 @@ Keluaran utama aplikasi adalah file Excel berisi tim yang dipilih dan jumlah tar
 
 Penyiapan (`siapkan.bat` / `siapkan.sh`) dipanggil otomatis: membuat `.venv`, memasang paket, dan menyalin `.env.example` ke `.env`.
 
-`buat_excel` memperbarui data liga sendiri bila kosong atau lebih dari 12 jam (pemakaian pertama bisa beberapa menit). NBA butuh `BALLDONTLIE_API_KEY` gratis di `.env`, atau berkas `data/history/NBA.csv`.
+`buat_excel` memperbarui data liga sendiri bila kosong atau lebih dari 12 jam. Di PC baru, pemuatan pertama sekitar 15 menit karena TheSportsDB membatasi laju permintaan; progresnya tersimpan bila terputus. NBA butuh `BALLDONTLIE_API_KEY` gratis di `.env`, atau berkas `data/history/NBA.csv`.
 
 Excel terbuka otomatis dan tersimpan di `data/picks/daftar-taruhan-virtual-<tanggal-jam>.xlsx` dengan tiga lembar:
 
@@ -134,9 +136,9 @@ Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat.
 
 | Variabel | Kegunaan |
 |---|---|
-| `ODDS_API_KEY` | [The Odds API](https://the-odds-api.com/): odds dan skor EPL serta NBA |
+| `ODDS_API_KEY` | [The Odds API](https://the-odds-api.com/): odds dan skor EPL, Championship, La Liga, serta NBA |
 | `BALLDONTLIE_API_KEY` | [balldontlie](https://www.balldontlie.io/): riwayat NBA |
-| `THESPORTSDB_KEY` | Opsional untuk Super League; kosong = kunci publik `123` |
+| `THESPORTSDB_KEY` | Opsional untuk Championship, La Liga, dan Super League; kosong = kunci publik `123` |
 | `POSTGRES_PASSWORD` | Wajib hanya untuk Docker (huruf dan angka saja) |
 | `DOCKER_OLLAMA_URL` | Docker memakai Ollama di PC: `http://host.docker.internal:11434` |
 | `APIFY_TOKEN` | Hanya bila memakai adapter Apify (atur juga `odds.apify.<LIGA>` di `config.yaml`) |
@@ -146,7 +148,7 @@ Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat.
 
 ## Alur paper trading
 
-1. **Muat data liga:** `python -m edge_sim refresh [--league EPL|ISL|NBA]` atau tombol di web. Model butuh minimal 60 laga selesai; tim yang belum dikenal tidak dinilai.
+1. **Muat data liga:** `python -m edge_sim refresh [--league EPL|CHAMPIONSHIP|LALIGA|ISL|NBA]` atau tombol di web. Model butuh minimal 60 laga selesai; tim yang belum dikenal tidak dinilai.
 2. **Isi odds:** otomatis (The Odds API) atau manual (lembar `Isi Odds` atau form web). Odds manual ditolak bila total peluang tersiratnya di luar 95%-130%, dan tidak bisa diisi setelah kickoff. Odds lebih tua dari 24 jam tidak dipakai.
 3. **Pasang virtual:** `python -m edge_sim picks` atau tombol "Pasang taruhan virtual". Jumlah ditentukan mesin risiko, satu taruhan per laga.
 4. **Closing odds** (sebelum kickoff, untuk menghitung CLV): `python -m edge_sim closing --window 90` atau "Ambil closing odds". Tanpa penyedia odds, isi manual lewat API saat web berjalan:
@@ -174,11 +176,17 @@ Riwayat di-cache di `data/history/<LIGA>.json`. Bila sumber gagal, Anda bisa men
 
 | Liga | Hasil dan jadwal | Odds | Batasan |
 |---|---|---|---|
-| EPL | openfootball `football.json` (CC0, musim lalu) + API Fantasy Premier League (musim berjalan); cadangan openfootball | The Odds API atau manual | - |
-| Super League (`ISL`) | TheSportsDB (liga 4790) | Manual (tidak ada di The Odds API) atau Apify | Maksimum 30 permintaan/menit; pemuatan pertama bisa beberapa menit |
+| EPL | openfootball `football.json` (CC0, musim lalu) + API Fantasy Premier League (musim berjalan); cadangan TheSportsDB | The Odds API atau manual | - |
+| EFL Championship (`CHAMPIONSHIP`) | openfootball (musim lalu) + TheSportsDB liga 4329 (musim berjalan) | The Odds API atau manual | Batas laju TheSportsDB; play-off belum masuk jadwal |
+| La Liga (`LALIGA`) | openfootball (musim lalu) + TheSportsDB liga 4335 (musim berjalan) | The Odds API atau manual | Batas laju TheSportsDB; berita berbahasa Inggris saja |
+| Super League (`ISL`) | TheSportsDB (liga 4790) | Manual (tidak ada di The Odds API) atau Apify | Batas laju TheSportsDB |
 | NBA | balldontlie (wajib `BALLDONTLIE_API_KEY`, gratis) atau CSV | The Odds API atau manual | 5 permintaan/menit; pemuatan pertama lambat |
 
-Paket gratis The Odds API dihitung per kredit (1 kredit per region per market), jadi jangan memanggilnya terus-menerus; ada cache 10 menit. Batas dan ketentuan layanan pihak ketiga dapat berubah. Semua adapter hanya membaca data.
+TheSportsDB menulis batas 30 permintaan per menit, tetapi pada 1 Januari 2027 permintaan ke-13 dalam semenit sudah ditolak selama 2 menit. Karena itu aplikasi meminta tiap 5,5 detik dan hanya memperbarui ronde yang dekat setiap hari. Laga yang ditunda tidak ditampilkan sampai sumbernya memberi tanggal baru.
+
+**Menambah liga sepak bola lain:** salin blok `LALIGA` di `config.yaml`, ganti kode, nama, `odds_api_key`, `thesportsdb_id`, `openfootball`, dan zona waktunya, lalu jalankan `refresh --league KODE`. Bila nama tim berbeda antar sumber, tambahkan aliasnya di `src/edge_sim/common/teams.py`.
+
+Paket gratis The Odds API dihitung per kredit (1 kredit per region per market), jadi jangan memanggilnya terus-menerus; ada cache 10 menit, dan liga tanpa laga dalam rentang yang diminta dilewati. Batas dan ketentuan layanan pihak ketiga dapat berubah. Semua adapter hanya membaca data.
 
 ## News Agent dan hemat token
 
@@ -225,6 +233,8 @@ Semua layanan memeriksa Host dan asal permintaan, dan `POST` harus `Content-Type
    ```
 3. Hentikan dengan `docker compose down` (data di volume tetap ada; `down -v` menghapusnya).
 
+Tutup dulu `jalankan_web` sebelum langkah 2, karena keduanya memakai port 8000.
+
 Untuk LLM, pilih salah satu (unduhan model sekitar 4,7 GB, belum termasuk image Docker):
 
 ```bash
@@ -247,11 +257,29 @@ n8n hanya untuk penjadwalan otomatis; tanpa Docker, `buat_excel` atau `python -m
 3. **Publish** (aktifkan) kedua workflow.
 4. Jalankan workflow harian sekali secara manual agar riwayat laga termuat.
 
+Jadwal hanya berjalan saat PC menyala dan Docker Desktop terbuka.
+
 | Workflow | Kapan | Yang dilakukan |
 |---|---|---|
-| Harian | 09.00 WIB | Muat data, cek skor, berita, keputusan (dicatat), Excel ke `data/picks` |
+| Harian | 09.00 WIB | Langkah 1-9 di bawah |
 | Closing odds (dalam workflow harian) | Tiap 30 menit | Memanggil penyedia odds hanya bila ada taruhan pending yang mulai dalam 90 menit; tidak otomatis untuk liga tanpa penyedia |
-| Manual (webhook) | Saat dipanggil | Cek skor, berita, keputusan (dicatat), tanpa muat data; balasannya file Excel |
+| Manual (webhook) | Saat dipanggil | Langkah 2-8 (tanpa memuat data liga); balasannya file Excel |
+
+n8n tidak menghitung apa pun. Tiap node hanya memanggil layanan dan meneruskan hasilnya ke node berikutnya. Semua liga di `config.yaml` ikut diproses, jadi menambah liga tidak mengubah workflow.
+
+| Langkah | Node | Yang terjadi | Layanan |
+|---|---|---|---|
+| 1 | Muat data liga | Hasil dan jadwal terbaru; liga yang gagal tidak menghentikan liga lain | odds |
+| 2 | Cek skor | Taruhan virtual yang laganya selesai dinilai menang atau kalah, bankroll diperbarui | odds |
+| 3 | Target berita | Memilih laga 24 jam ke depan yang beritanya masih bisa mengubah keputusan (hemat token) | odds |
+| 4 | Ada target berita? | Bila tidak ada, langsung ke langkah 7 | - |
+| 5 | News Agent | Mengubah berita menjadi sinyal JSON tervalidasi; bila gagal, alur tetap lanjut tanpa berita | news |
+| 6 | Simpan sinyal berita | Sinyal dicatat di ledger | odds |
+| 7 | Kandidat | Menghitung peluang model dan edge tiap laga yang punya odds | odds |
+| 8 | Keputusan | Aturan edge, Kelly, dan batas risiko; hasilnya dicatat sebagai taruhan virtual | decision |
+| 9 | Buat Excel | Menulis `data/picks/daftar-taruhan-virtual-<tanggal-jam>.xlsx` | odds |
+
+Tanpa `ODDS_API_KEY`, langkah 7 tidak punya odds kecuali Anda mengisinya di web Docker (`http://localhost:8000`), jadi Excel-nya kosong.
 
 Memanggil webhook (URL ini aktif setelah workflow di-publish):
 
@@ -276,7 +304,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 135 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 181 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 
@@ -304,7 +332,7 @@ Jangan anggap hal berikut sudah terbukti bekerja:
 
 - Panggilan nyata dengan API key (The Odds API, balldontlie, Apify).
 - LLM nyata: Ollama di PC ini maupun API kompatibel OpenAI.
-- Docker dan Postgres (image dan compose belum pernah dibangun). Kedua workflow n8n sudah lulus impor dan eksekusi di n8n 3.7.9 (Docker, Linux) terhadap layanan tiruan, belum terhadap layanan asli.
+- Docker dan Postgres (konfigurasi compose sudah lolos validasi, tetapi image belum pernah dibangun). Kedua workflow n8n sudah lulus impor dan eksekusi di n8n 3.7.9 (Docker, Linux) terhadap layanan tiruan. Langkah-langkahnya juga sudah diuji terhadap layanan asli tanpa n8n (`tests/test_n8n_flow.py`). Gabungan keduanya di Docker belum pernah dijalankan.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
 - Penjadwalan Task Scheduler/cron dan klien MCP pihak ketiga.
 - Satu siklus paper trading penuh pada laga nyata (dari odds sampai skor dan CLV).

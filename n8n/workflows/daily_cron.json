@@ -48,7 +48,7 @@
         "method": "POST",
         "url": "http://odds:8001/settle",
         "options": {
-          "timeout": 180000
+          "timeout": 900000
         },
         "sendBody": true,
         "specifyBody": "json",

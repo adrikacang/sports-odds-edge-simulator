@@ -86,6 +86,16 @@ def test_filter_keeps_relevant_and_caps_chars():
     assert "<p>" not in text
 
 
+@pytest.mark.parametrize("team,title", [
+    ("Atlético Madrid", "Atletico injury news before the derby"),   # media Inggris menulis tanpa aksen
+    ("Málaga", "Malaga striker ruled out"),
+    ("Queens Park Rangers", "QPR defender suspended"),
+])
+def test_filter_knows_short_names_of_new_leagues(team, title):
+    items = parse_feed(rss((title, "Detail", 0), ("Villarreal injury list", "Detail", 0)))
+    assert [a.title for a in relevant_articles(items, team, NOW)] == [title]
+
+
 def fpl_data():
     def player(name, team, status, points, chance=None, days=1):
         return {"web_name": name, "team": team, "status": status, "total_points": points,

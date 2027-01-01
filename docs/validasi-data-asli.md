@@ -6,9 +6,9 @@ Dibuat 1 Januari 2027.
 
 Tidak ada bukti bahwa Elo, Poisson, atau logistik punya edge terhadap odds pasar.
 
-- Pada EPL 2005-2015 (3.516 laga) dan NBA 2011-2022 (13.819 laga), Brier ketiga model lebih buruk daripada closing line, dan interval 95% selisihnya seluruhnya di atas nol.
-- Backtest bawaan pada kedua dataset panjang merugi dan menghabiskan sekitar 95% bankroll virtual.
-- Campuran model+pasar terbaik pada periode tuning adalah bobot model 0, yaitu pasar saja.
+- Pada EPL (3.516 laga), Championship (5.198), dan La Liga (3.558) 2005-2015 serta NBA 2011-2022 (13.819), Brier semua model lebih buruk daripada closing line, dan interval 95% selisihnya seluruhnya di atas nol.
+- Backtest bawaan pada keempat dataset panjang merugi dan menghabiskan sekitar 95% bankroll virtual.
+- Menurut Brier periode uji, campuran model+pasar terbaik selalu bobot model 0, yaitu pasar saja.
 - Satu-satunya dataset dengan ROI positif pada backtest bawaan (EPL 2015-16, 211 laga) hasilnya tidak signifikan, CLV-nya praktis nol, dan masih cocok dengan keberuntungan.
 
 ## Data, lisensi, dan URL
@@ -17,9 +17,11 @@ Tidak ada bukti bahwa Elo, Poisson, atau logistik punya edge terhadap odds pasar
 |---|---|---|---|
 | `epl_2005_2015_closing` | 3.602 laga, 3.576 ber-odds (rata-rata closing antar bandar), Jan 2005 - Mei 2015 | [Beat The Bookie di Kaggle](https://www.kaggle.com/datasets/austro/beat-the-bookie-worldwide-football-dataset) | CC BY-SA 4.0 |
 | `epl_2015_16_prematch` | 228 laga (211 ber-odds), Sep 2015 - Feb 2016: median odds 1 jam sebelum kickoff dan saat kickoff; 3.602 laga lama dipakai melatih | sama | CC BY-SA 4.0 |
+| `championship_2005_2015_closing` | 5.260 laga, 5.258 ber-odds (rata-rata closing), Jan 2005 - Mei 2015 | sama | CC BY-SA 4.0 |
+| `laliga_2005_2015_closing` | 3.630 laga, 3.618 ber-odds (rata-rata closing), Jan 2005 - Mei 2015 | sama | CC BY-SA 4.0 |
 | `nba_2011_2022_closing` | 13.892 laga, 13.884 ber-odds (closing moneyline), 2011-12 s.d. 2021-22 | [repositori flancast90 di GitHub](https://github.com/flancast90/sportsbookreview-scraper), berkas [nba_archive_10Y.json](https://raw.githubusercontent.com/flancast90/sportsbookreview-scraper/main/data/nba_archive_10Y.json) | MIT (repositori) |
 
-Dokumen pendukung dataset EPL: [makalah Kaunitz, Zhong, Kreiner](https://arxiv.org/pdf/1710.02824) dan [kode BeatTheBookie](https://github.com/Lisandro79/BeatTheBookie) (GPL-3.0, tidak disalin ke proyek). Makalah itu menyebut odds dikumpulkan penulis dari portal odds daring; portalnya tidak dirinci dan football-data.co.uk tidak disebut.
+Dokumen pendukung dataset sepak bola: [makalah Kaunitz, Zhong, Kreiner](https://arxiv.org/pdf/1710.02824) dan [kode BeatTheBookie](https://github.com/Lisandro79/BeatTheBookie) (GPL-3.0, tidak disalin ke proyek). Makalah itu menyebut odds dikumpulkan penulis dari portal odds daring; portalnya tidak dirinci dan football-data.co.uk tidak disebut.
 
 Catatan lisensi:
 - CC BY-SA 4.0 mewajibkan atribusi dan lisensi yang sama bila turunan datanya dibagikan. Folder `data/` saat ini tidak masuk git.
@@ -57,7 +59,7 @@ Total unduhan sekitar 43,5 MB.
 
 | Liga | Tuning | Uji |
 |---|---|---|
-| EPL closing | 2005-06 s.d. 2009-10 | 2011-12 s.d. 2014-15 |
+| EPL, Championship, La Liga closing | 2005-06 s.d. 2009-10 | 2011-12 s.d. 2014-15 |
 | NBA | 2011-12 s.d. 2016-17 | 2017-18 s.d. 2021-22 |
 | EPL pra-laga | memakai parameter tuning EPL 2005-2010 | Sep 2015 - Feb 2016 |
 
@@ -78,6 +80,38 @@ Total unduhan sekitar 43,5 MB.
 | EPL pra-laga, Poisson | 211 | 123 | +12,86% [-18,6; 46,2] | +0,07% / -5,55% | 0,6276 / 0,6207 | Rp12,47 juta | 17,5% |
 | EPL pra-laga, Elo | 211 | 130 | +19,87% [-12,3; 55,0] | +0,12% / -5,79% | 0,6233 / 0,6207 | Rp14,47 juta | 23,3% |
 | EPL pra-laga, logistik | 211 | 132 | +26,89% [-1,9; 57,5] | +0,19% / -5,02% | 0,6268 / 0,6207 | Rp16,68 juta | 16,2% |
+
+Hasil Championship dan La Liga ada di bagian berikutnya.
+
+### Championship dan La Liga 2005-2015
+
+Metodenya sama dengan EPL closing. Backtest bawaan (seluruh periode):
+
+| Liga / model | Laga dinilai | Taruhan | ROI [95%] | Brier model / closing | Bankroll akhir |
+|---|---|---|---|---|---|
+| Championship, Poisson | 5198 | 1519 | -9,27% [-18,0; -0,4] | 0,6399 / 0,6318 | Rp491.011 |
+| Championship, Elo | 5198 | 1307 | -17,90% [-26,3; -9,0] | 0,6402 / 0,6318 | Rp491.138 |
+| Championship, logistik | 5198 | 1318 | -16,22% [-26,9; -5,8] | 0,6442 / 0,6318 | Rp499.810 |
+| La Liga, Poisson | 3558 | 790 | -28,27% [-41,0; -15,5] | 0,5884 / 0,5721 | Rp499.516 |
+| La Liga, Elo | 3558 | 891 | -17,30% [-31,4; -2,8] | 0,5918 / 0,5721 | Rp491.888 |
+| La Liga, logistik | 3558 | 811 | -28,49% [-39,9; -16,2] | 0,5965 / 0,5721 | Rp499.017 |
+
+Stake datar, selisih Brier terhadap closing, dan keyakinan model:
+
+| Liga / model | ROI datar, semua [95%] | ROI datar, periode uji [95%] | Selisih Brier [95%] | Peluang model / pasar / nyata |
+|---|---|---|---|---|
+| Championship, Poisson | -7,3% [-13,3; -1,3] | -11,8% [-20,1; -3,7] | +0,0081 [+0,0055; +0,0109] | 37,4% / 30,4% / 30,4% |
+| Championship, Elo | -12,1% [-18,4; -5,6] | -11,7% [-20,5; -3,0] | +0,0084 [+0,0059; +0,0110] | 37,4% / 30,6% / 29,1% |
+| Championship, logistik | -12,8% [-19,1; -6,3] | -13,1% [-21,7; -3,9] | +0,0124 [+0,0093; +0,0157] | 35,7% / 28,6% / 27,1% |
+| La Liga, Poisson | -15,3% [-23,1; -6,8] | -1,6% [-14,8; +13,1] | +0,0164 [+0,0122; +0,0207] | 33,3% / 25,8% / 24,1% |
+| La Liga, Elo | -15,0% [-22,6; -7,0] | -7,7% [-19,6; +4,3] | +0,0197 [+0,0151; +0,0245] | 31,0% / 22,7% / 22,0% |
+| La Liga, logistik | -18,6% [-25,0; -12,1] | -12,2% [-22,2; -1,5] | +0,0244 [+0,0193; +0,0298] | 38,6% / 29,6% / 27,0% |
+
+Pembanding tanpa model (semua pilihan): Championship -7,89% dengan margin 8,48%, La Liga -9,50% dengan margin 7,53%. Pilihan model tidak lebih baik daripada bertaruh asal, kecuali Poisson Championship yang setara.
+
+- Kenyataan kembali mengikuti pasar, bukan model (kolom terakhir).
+- Poisson La Liga hampir impas pada periode uji, dan menjadi +1,2% s.d. +1,8% bila `min_edge` dinaikkan ke 0,06-0,15. Intervalnya lebar dan mencakup nol, sementara periode tuning rugi 26,9%, jadi ini bukan bukti edge.
+- Pada Poisson Championship, bobot model 0,25 sedikit lebih baik saat tuning, tetapi pada periode uji pasar saja (bobot 0) tetap terbaik.
 
 ### Akurasi peluang terhadap closing line
 
@@ -232,7 +266,7 @@ Menaikkan ambang tidak memunculkan profit.
 
 ## Campuran model + pasar (shrinkage)
 
-Bobot terbaik menurut log loss periode tuning adalah w = 0 untuk semua model pada EPL dan NBA. Brier periode uji membaik monoton saat bobot model diturunkan (kecuali selisih yang praktis nol pada NBA logistik di w = 0,1).
+Bagian ini membahas EPL dan NBA. Bobot terbaik menurut log loss periode tuning adalah w = 0 untuk semua model pada keduanya. Brier periode uji membaik monoton saat bobot model diturunkan (kecuali selisih yang praktis nol pada NBA logistik di w = 0,1).
 
 Bila `min_edge` dan w dipilih berdasarkan ROI tuning (minimal 100 taruhan EPL, 300 NBA):
 
@@ -270,9 +304,9 @@ CLV terhadap rata-rata closing memang positif (+8% s.d. +11%), tetapi itu akibat
 
 ## Keterbatasan
 
-- Dua dataset panjang hanya punya closing odds. Bertaruh pada harga closing adalah ujian terberat, dan rata-rata odds bukan harga satu bandar tertentu.
+- Empat dataset panjang hanya punya closing odds. Bertaruh pada harga closing adalah ujian terberat, dan rata-rata odds bukan harga satu bandar tertentu.
 - Data pra-laga hanya setengah musim (211 laga). Zona waktunya disimpulkan (Eropa Tengah), tidak didokumentasikan sumber.
-- EPL closing hanya menyimpan tanggal (kickoff diasumsikan 15.00 UTC), dan musim 2010-11 praktis tidak ada (2 laga).
+- Data closing EPL, Championship, dan La Liga hanya menyimpan tanggal (kickoff diasumsikan 15.00 UTC), dan musim 2010-11 praktis tidak ada (0 sampai 2 laga).
 - NBA: jam tip-off tidak ada; laga "bubble" 2020 yang berlabel 2019 di sumber sudah dikoreksi (tanpa itu terjadi kebocoran data); 10 laga bernama tim "0" dilewati, termasuk laga penentu Final, juga 1 hasil seri dan 8 odds tidak sah. Skor belum diverifikasi silang dengan sumber resmi.
 - Data berakhir 2022; ISL dan musim berjalan tidak diuji.
 - Banyak kombinasi dicoba, sehingga satu dua angka positif bisa muncul secara kebetulan.
@@ -283,6 +317,8 @@ CLV terhadap rata-rata closing memang positif (+8% s.d. +11%), tetapi itu akibat
 ```powershell
 .\.venv\Scripts\python.exe scripts\import_historical_odds.py --download
 .\.venv\Scripts\python.exe -m edge_sim backtest --dataset epl_2005_2015_closing --soccer-model poisson
+.\.venv\Scripts\python.exe -m edge_sim backtest --dataset championship_2005_2015_closing
+.\.venv\Scripts\python.exe -m edge_sim backtest --dataset laliga_2005_2015_closing
 .\.venv\Scripts\python.exe -m edge_sim backtest --dataset nba_2011_2022_closing --basketball-model elo
 .\.venv\Scripts\python.exe scripts\analyze_historical_odds.py
 .\.venv\Scripts\python.exe scripts\analyze_historical_odds.py --baseline

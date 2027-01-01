@@ -1,8 +1,9 @@
 """Riwayat hasil dan jadwal per liga, disimpan di data/history/<LIGA>.json.
 
 Sumber (semua gratis dan resmi/terbuka):
-- EPL : openfootball/football.json (musim lalu, CC0) + API Fantasy Premier League (musim ini, cadangan openfootball)
-- ISL : TheSportsDB (kunci publik gratis "123", dibatasi 30 permintaan/menit)
+- EPL : openfootball/football.json (musim lalu, CC0) + API Fantasy Premier League (musim ini)
+- Championship, La Liga : openfootball (musim lalu) + TheSportsDB (musim ini)
+- ISL : TheSportsDB (kunci publik gratis "123")
 - NBA : balldontlie (butuh BALLDONTLIE_API_KEY gratis, 5 permintaan/menit)
 - Semua: data/history/<LIGA>.csv opsional (date,home_team,away_team,home_score,away_score) untuk impor manual.
 """
@@ -14,6 +15,7 @@ import io
 import json
 import os
 import re
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -37,6 +39,9 @@ OPENFOOTBALL_URL = "https://raw.githubusercontent.com/openfootball/football.json
 THESPORTSDB_URL = "https://www.thesportsdb.com/api/v1/json/{key}/eventsround.php"
 BALLDONTLIE_URL = "https://api.balldontlie.io/v1/games"
 _SAFE_KEY = re.compile(r"[A-Za-z0-9_-]+")  # kode liga dipakai sebagai nama berkas
+# TheSportsDB menulis batas 30 permintaan/menit, tetapi permintaan ke-13 dalam semenit sudah diblokir 2 menit.
+_SPORTSDB_PAUSE = 5.5
+_SPORTSDB_GATE = threading.Lock()  # batas itu berlaku untuk semua liga sekaligus
 
 
 class LeagueData(BaseModel):
@@ -44,6 +49,7 @@ class LeagueData(BaseModel):
     updated_at: datetime | None = None
     note: str | None = None
     matches: list[Match] = []
+    postponed: list[tuple[str, str, int]] = []  # laga tunda tanpa tanggal baru (lihat `pairing`)
 
 
 def season_start_year(sport: Sport, moment: datetime) -> int:
@@ -84,10 +90,24 @@ def make_match(league: str, sport: Sport, kickoff: datetime, home: str, away: st
     )
 
 
+def pairing(home: str, away: str, season: int) -> tuple[str, str, int]:
+    """Kunci laga sepak bola yang tetap walau jadwalnya pindah: satu pasangan kandang-tandang sekali per musim."""
+    return slug(home), slug(away), season
+
+
+def fixture_key(match: Match) -> tuple[str, str, int]:
+    return pairing(match.home_team, match.away_team, season_start_year(match.sport, match.kickoff))
+
+
 def _int(value) -> int | None:
     if value is None or str(value).strip() == "":
         return None
     return int(float(value))
+
+
+def _postponed(event: dict) -> bool:
+    """Laga TheSportsDB yang ditunda: tanggal yang tertera tidak berlaku lagi."""
+    return str(event.get("strPostponed", "")).lower() == "yes" and _int(event.get("intHomeScore")) is None
 
 
 class HistoryStore:
@@ -155,17 +175,19 @@ class HistoryStore:
         notes: list[str] = []
         groups: list[list[Match]] = []
         windows: list[tuple[datetime, datetime]] = []  # rentang jadwal yang diambil lengkap (basket)
+        undated: set[tuple[str, str, int]] = set()  # laga tunda yang belum punya tanggal baru
         current = season_start_year(cfg.sport, self.now())
         if cfg.openfootball:  # musim yang sudah selesai
             groups.append([m for year in cfg.history_seasons if year < current
                            for m in self._openfootball(league, cfg, year, errors)])
-        if cfg.fpl or cfg.openfootball:  # musim berjalan: FPL resmi, cadangan openfootball
-            season = self._fpl(league, cfg, errors) if cfg.fpl else []
-            if not season and cfg.openfootball:
-                season = self._openfootball(league, cfg, current, errors)
-            groups.append(season)
-        elif cfg.thesportsdb_id and cfg.sport is Sport.SOCCER:
-            groups.append(self._thesportsdb(league, cfg, old.matches, errors))
+        # Musim berjalan: FPL, lalu TheSportsDB. openfootball terakhir karena sering tertinggal berbulan-bulan.
+        season = self._fpl(league, cfg, errors, undated) if cfg.fpl else []
+        if not season and cfg.thesportsdb_id and cfg.sport is Sport.SOCCER:
+            years = [current] if cfg.openfootball else cfg.history_seasons
+            season = self._thesportsdb(league, cfg, years, errors, undated)
+        if not season and cfg.openfootball:
+            season = self._openfootball(league, cfg, current, errors)
+        groups.append(season)
         if cfg.balldontlie:
             key = Settings.secret("BALLDONTLIE_API_KEY")
             if key:
@@ -183,12 +205,15 @@ class HistoryStore:
         notes += errors[:3]
         with self._write_lock():
             latest = self.load(league)  # skor yang dicatat selagi mengunduh tidak boleh hilang
-            kept = self._drop_ghosts(cfg, latest.matches, fresh, windows)
+            dated = {fixture_key(m) for m in fresh}
+            postponed = (set(latest.postponed) | undated) - dated
+            kept = self._drop_ghosts(cfg, latest.matches, dated | postponed, windows)
             data = LeagueData(
                 league=league,
                 updated_at=self.now() if fetched_any else latest.updated_at,
                 note=" ".join(notes) or None,
                 matches=merge_matches(kept, *groups),
+                postponed=sorted(postponed),
             )
             self.save(data)
         matches = data.matches
@@ -196,23 +221,18 @@ class HistoryStore:
         return data
 
     @staticmethod
-    def _drop_ghosts(cfg: LeagueCfg, current: list[Match], fresh: list[Match],
+    def _drop_ghosts(cfg: LeagueCfg, current: list[Match], moved: set[tuple[str, str, int]],
                      windows: list[tuple[datetime, datetime]]) -> list[Match]:
-        """Buang jadwal lama yang belum selesai bila sumber sudah memindahkannya (mencegah laga hantu)."""
-        if cfg.sport is Sport.SOCCER:  # tiap pasangan kandang-tandang bertemu sekali per musim
-            def key(m: Match):
-                return slug(m.home_team), slug(m.away_team), season_start_year(m.sport, m.kickoff)
-
-            moved = {key(m) for m in fresh}
-            return [m for m in current if m.finished or key(m) not in moved]
+        """Buang jadwal lama yang belum selesai bila sumber memindahkan atau menundanya (mencegah laga hantu)."""
+        if cfg.sport is Sport.SOCCER:
+            return [m for m in current if m.finished or fixture_key(m) not in moved]
         return [m for m in current
                 if m.finished or not any(start <= m.kickoff <= end for start, end in windows)]
 
-    def _get(self, url: str, errors: list[str], pause: float = 0, retry_after: float = 65,
-             **kwargs) -> str | None:
-        """Unduh; bila ditolak karena batas kecepatan (HTTP 429), tunggu lalu coba lagi (maks 3x)."""
+    def _get(self, url: str, errors: list[str], pause: float = 0, **kwargs) -> str | None:
+        """Unduh; bila ditolak karena batas kecepatan (HTTP 429), tunggu selama diminta server (maks 3x)."""
+        wait = pause
         for attempt in range(3):
-            wait = pause if attempt == 0 else retry_after
             if wait:
                 self.sleep(wait)
             try:
@@ -224,8 +244,10 @@ class HistoryStore:
                     if message not in errors:
                         errors.append(message)
                     return None
+                wait = min(exc.retry_after or 65, 300) + 1
 
-    def _fpl(self, league: str, cfg: LeagueCfg, errors: list[str]) -> list[Match]:
+    def _fpl(self, league: str, cfg: LeagueCfg, errors: list[str],
+             undated: set[tuple[str, str, int]]) -> list[Match]:
         boot = self._get(FPL_BOOTSTRAP_URL, errors)
         fixtures = self._get(FPL_FIXTURES_URL, errors) if boot else None
         if not fixtures:
@@ -234,7 +256,9 @@ class HistoryStore:
             names = {t["id"]: t["name"] for t in json.loads(boot)["teams"]}
             matches = []
             for item in json.loads(fixtures):
-                if not item.get("kickoff_time"):
+                if not item.get("kickoff_time"):  # ditunda
+                    undated.add(pairing(names[item["team_h"]], names[item["team_a"]],
+                                        season_start_year(cfg.sport, self.now())))
                     continue
                 done = item.get("finished") or item.get("finished_provisional")
                 matches.append(make_match(
@@ -262,14 +286,17 @@ class HistoryStore:
         except (ValueError, KeyError, TypeError) as exc:
             errors.append(f"format data openfootball {season} berubah: {exc}")
             return []
-        london = ZoneInfo("Europe/London")  # waktu di openfootball adalah waktu setempat
+        zone = ZoneInfo(cfg.openfootball_timezone)
         matches, complete = [], True
         for item in items:
             try:
-                local = datetime.fromisoformat(f"{item['date']}T{item.get('time') or '15:00'}").replace(tzinfo=london)
                 score = item.get("score") or [None, None]  # 0-0 ditulis [0, 0], lainnya {"ft": [...]}
                 if isinstance(score, dict):
                     score = score.get("ft") or [None, None]
+                if score[0] is None and not item.get("time"):
+                    complete = False
+                    continue  # jam belum ditetapkan: kickoff tebakan bisa meloloskan taruhan setelah laga mulai
+                local = datetime.fromisoformat(f"{item['date']}T{item.get('time') or '15:00'}").replace(tzinfo=zone)
                 match = make_match(league, cfg.sport, local, item["team1"], item["team2"], *score)
             except (KeyError, ValueError, TypeError):
                 continue
@@ -281,11 +308,12 @@ class HistoryStore:
             cache.write_text(text, encoding="utf-8")
         return matches
 
-    def _thesportsdb(self, league: str, cfg: LeagueCfg, known: list[Match], errors: list[str]) -> list[Match]:
+    def _thesportsdb(self, league: str, cfg: LeagueCfg, years: list[int], errors: list[str],
+                     undated: set[tuple[str, str, int]]) -> list[Match]:
         key = Settings.secret("THESPORTSDB_KEY") or "123"
         current = season_start_year(cfg.sport, self.now())
         matches: list[Match] = []
-        for year in cfg.history_seasons:
+        for year in years:
             season = f"{year}-{year + 1}"
             cache = self.folder / "cache" / f"{league}-{season}.json"
             rounds: dict[str, list] = json.loads(cache.read_text(encoding="utf-8")) if cache.is_file() else {}
@@ -295,12 +323,12 @@ class HistoryStore:
                 events, empty, failed = [], 0, False
                 for number in range(1, 47):
                     stored = rounds.get(str(number))
-                    if stored is not None and not self._stale_round(stored):
+                    if stored is not None and not self._stale_round(stored, number):
                         items = stored["events"]
                     else:
-                        # Batas gratis 30 permintaan/menit.
-                        text = self._get(THESPORTSDB_URL.format(key=key), errors, pause=2.5,
-                                         params={"id": cfg.thesportsdb_id, "s": season, "r": number})
+                        with _SPORTSDB_GATE:
+                            text = self._get(THESPORTSDB_URL.format(key=key), errors, pause=_SPORTSDB_PAUSE,
+                                             params={"id": cfg.thesportsdb_id, "s": season, "r": number})
                         if text is None:
                             failed = True
                             break
@@ -317,33 +345,43 @@ class HistoryStore:
                 cache.parent.mkdir(parents=True, exist_ok=True)
                 cache.write_text(json.dumps(rounds), encoding="utf-8")
             for event in events:
+                if _postponed(event):
+                    undated.add(pairing(str(event.get("strHomeTeam")), str(event.get("strAwayTeam")), year))
+                    continue
                 match = self._sportsdb_match(league, cfg, event)
                 if match:
                     matches.append(match)
         return matches
 
-    def _stale_round(self, stored: dict) -> bool:
-        """Perlu diunduh ulang? Ronde yang semua skornya sudah lama final tidak pernah diunduh lagi."""
+    def _stale_round(self, stored: dict, number: int) -> bool:
+        """Perlu diunduh ulang? Ronde yang semua skornya sudah lama final tidak pernah diunduh lagi.
+
+        Kuota gratis sempit: makin jauh laganya makin jarang dicek, dan ronde yang jauh kedaluwarsa bergiliran.
+        """
         age = self.now() - datetime.fromisoformat(stored["at"])
-        waiting = False
+        limits = [] if stored["events"] else [timedelta(days=3)]
+        upcoming: list[datetime] = []
         for event in stored["events"]:
-            if str(event.get("strPostponed", "")).lower() == "yes":
+            if _postponed(event):
+                limits.append(timedelta(days=3))  # menunggu tanggal baru
                 continue
             day = datetime.fromisoformat(event["dateEvent"]).replace(tzinfo=timezone.utc)
             if _int(event.get("intHomeScore")) is None or self.now() - day <= timedelta(days=2):
-                waiting = True
                 if day <= self.now():
                     return age > timedelta(minutes=15)  # menunggu skor
-        if not stored["events"] or waiting:
-            return age > timedelta(hours=12)  # jadwal masih bisa berubah
-        return False
+                upcoming.append(day)
+        if upcoming:
+            distance = min(upcoming) - self.now()
+            if distance <= timedelta(days=7):
+                limits.append(timedelta(hours=12))  # jam kickoff masih bisa berubah
+            else:
+                limits.append(timedelta(days=3 if distance <= timedelta(days=30) else 5 + number % 5))
+        return bool(limits) and age > min(limits)
 
     def _sportsdb_match(self, league: str, cfg: LeagueCfg, event: dict) -> Match | None:
         try:
             stamp = event.get("strTimestamp") or f"{event['dateEvent']}T{event.get('strTime') or '12:00:00'}"
             kickoff = to_utc(datetime.fromisoformat(stamp.replace("Z", "+00:00")))
-            if str(event.get("strPostponed", "")).lower() == "yes":
-                return None
             status = str(event.get("strStatus") or "").upper()
             home_score, away_score = _int(event.get("intHomeScore")), _int(event.get("intAwayScore"))
             final = status in {"FT", "AET", "PEN", "MATCH FINISHED"} or (

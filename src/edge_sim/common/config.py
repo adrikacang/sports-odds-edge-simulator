@@ -34,6 +34,7 @@ class LeagueCfg(_Strict):
     odds_api_key: str | None = None
     thesportsdb_id: int | None = None
     openfootball: str | None = None
+    openfootball_timezone: str = "Europe/London"  # jam di openfootball adalah waktu setempat
     balldontlie: bool = False
     fpl: bool = False
     history_seasons: list[int] = Field(default_factory=lambda: [2025, 2026])
