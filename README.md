@@ -304,7 +304,7 @@ Jangan anggap hal berikut sudah terbukti bekerja:
 
 - Panggilan nyata dengan API key (The Odds API, balldontlie, Apify).
 - LLM nyata: Ollama di PC ini maupun API kompatibel OpenAI.
-- Docker, n8n, dan Postgres di PC ini.
+- Docker dan Postgres (image dan compose belum pernah dibangun). Kedua workflow n8n sudah lulus impor dan eksekusi di n8n 3.7.9 (Docker, Linux) terhadap layanan tiruan, belum terhadap layanan asli.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
 - Penjadwalan Task Scheduler/cron dan klien MCP pihak ketiga.
 - Satu siklus paper trading penuh pada laga nyata (dari odds sampai skor dan CLV).
