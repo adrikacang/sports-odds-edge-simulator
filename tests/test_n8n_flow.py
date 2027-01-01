@@ -68,8 +68,9 @@ def test_daily_flow_records_a_virtual_bet_and_writes_excel(clients, tmp_path):
     assert service.view(MATCH)["news_shift"] < 0, "sinyal berita ikut dihitung"
     assert result["picks"] == 1 and len(list((tmp_path / "data" / "picks").glob("*.xlsx"))) == 1
 
-    # Dijalankan ulang pada hari yang sama: laga yang sama tidak dipasang dua kali.
-    run_workflow(FLOWS / "daily_cron.json", "Jadwal harian 09.00", clients)
+    # Dijalankan ulang dengan tombol pada hari yang sama: laga yang sama tidak dipasang dua kali.
+    manual, _ = run_workflow(FLOWS / "daily_cron.json", "Jalankan sekarang", clients)
+    assert manual[1:] == trail[1:]
     assert len(service.account()["bets"]) == 1
 
 

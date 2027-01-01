@@ -290,7 +290,8 @@ n8n hanya untuk penjadwalan otomatis; tanpa Docker, `buat_excel` atau `python -m
 
 1. Jalankan `jalankan_n8n.bat`. Kedua workflow langsung terpasang dan aktif; yang sudah ada tidak ditimpa.
 2. Buka `http://localhost:5678` dan buat akun pemilik (disimpan di PC Anda).
-3. Bila data liga masih kosong, jalankan workflow harian sekali secara manual.
+3. Untuk menjalankan alur harian di luar jadwal (misalnya saat data liga masih kosong), buka workflow harian lalu klik **Execute workflow** dengan pemicu `Jalankan sekarang`.
+4. Lihat hasilnya di `http://localhost:8000`. Jangan pakai `buat_excel` bersamaan, karena taruhannya tercatat di ledger yang terpisah.
 
 Jadwal hanya berjalan saat PC menyala dan Docker Desktop terbuka. Agar terbuka otomatis, centang Docker Desktop > Settings > General > "Start Docker Desktop when you sign in to your computer".
 
@@ -306,7 +307,7 @@ Setelah berkas di `n8n/workflows` diubah, jalankan lagi ketiga perintah itu. n8n
 
 | Workflow | Kapan | Yang dilakukan |
 |---|---|---|
-| Harian | 09.00 WIB | Langkah 1-9 di bawah |
+| Harian | 09.00 WIB, atau kapan saja lewat `Jalankan sekarang` | Langkah 1-9 di bawah |
 | Closing odds (dalam workflow harian) | Tiap 30 menit | Memanggil penyedia odds hanya bila ada taruhan pending yang mulai dalam 90 menit; tidak otomatis untuk liga tanpa penyedia |
 | Manual (webhook) | Saat dipanggil | Langkah 2-8 (tanpa memuat data liga); balasannya file Excel |
 
@@ -379,7 +380,7 @@ Jangan anggap hal berikut sudah terbukti bekerja:
 
 - Panggilan nyata ke balldontlie dan adapter Apify. Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga serta 18 dari 18 laga Liga Champions cocok dengan jadwal, dan closing odds serta skor enam laga Championship terambil. Biaya odds 1 kredit per liga.
 - LLM lewat Ollama dan API kompatibel OpenAI. Perplexity sudah diuji pada 2 Januari 2027 dengan 4 laga La Liga: 8 dari 8 tim mendapat sinyal, biaya LLM sekitar $0,0002 per tim.
-- Jadwal harian n8n pukul 09.00 WIB. Workflow manualnya sudah diuji di PC ini pada 2 Januari 2027: semua kontainer menyala, dan webhook mengembalikan Excel daftar taruhan virtual dalam 6-8 detik, sudah termasuk berita dari Perplexity. Baris berstatus `usulan` belum dicatat; jadwal harian mencatat laga yang mulai dalam 24 jam berikutnya. Jadwalnya memakai langkah yang sama, tetapi belum pernah ditunggu sampai berjalan sendiri.
+- Jadwal harian n8n pukul 09.00 WIB. Workflow manualnya sudah diuji di PC ini pada 2 Januari 2027: semua kontainer menyala, dan webhook mengembalikan Excel daftar taruhan virtual dalam 6-8 detik, sudah termasuk berita dari Perplexity. Baris berstatus `usulan` belum dicatat; jadwal harian mencatat laga yang mulai dalam 24 jam berikutnya. Seluruh langkah alur harian juga sudah dijalankan di n8n lewat `Jalankan sekarang` (14 detik, semua sukses), dan jadwal 30 menitannya sudah berjalan sendiri. Yang belum disaksikan hanya pemicu pukul 09.00 itu sendiri.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
 - Penjadwalan Task Scheduler/cron dan klien MCP pihak ketiga.
 - Keuntungan model pada uang sungguhan. Tidak ada bukti edge.

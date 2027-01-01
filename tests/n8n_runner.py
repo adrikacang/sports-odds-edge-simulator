@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-TRIGGERS = {"scheduleTrigger", "webhook"}
+TRIGGERS = {"scheduleTrigger", "manualTrigger", "webhook"}
 
 
 def _body(expression: str, item: dict) -> dict:
