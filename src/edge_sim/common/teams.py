@@ -1,0 +1,65 @@
+"""Penyamaan nama tim antar sumber data (datasets, openfootball, FPL, The Odds API, TheSportsDB)."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+_ALIASES: dict[str, str] = {
+    # Premier League
+    "man city": "Manchester City",
+    "man utd": "Manchester United",
+    "man united": "Manchester United",
+    "nottm forest": "Nottingham Forest",
+    "nott forest": "Nottingham Forest",
+    "wolves": "Wolverhampton Wanderers",
+    "wolverhampton": "Wolverhampton Wanderers",
+    "spurs": "Tottenham Hotspur",
+    "tottenham": "Tottenham Hotspur",
+    "newcastle": "Newcastle United",
+    "leeds": "Leeds United",
+    "west ham": "West Ham United",
+    "brighton": "Brighton and Hove Albion",
+    "brighton hove albion": "Brighton and Hove Albion",
+    "coventry": "Coventry City",
+    "hull": "Hull City",
+    "ipswich": "Ipswich Town",
+    "leicester": "Leicester City",
+    "luton": "Luton Town",
+    "sheffield utd": "Sheffield United",
+    "bournemouth": "Bournemouth",
+    "sunderland": "Sunderland",
+    # NBA
+    "la clippers": "Los Angeles Clippers",
+    "la lakers": "Los Angeles Lakers",
+}
+
+_DROP_TOKENS = {"fc", "afc", "cf"}
+
+
+def _key(name: str) -> str:
+    text = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    text = text.lower().replace("&", " and ")
+    text = re.sub(r"[^a-z0-9 ]+", "", text)
+    return " ".join(t for t in text.split() if t not in _DROP_TOKENS)
+
+
+def canonical_team(name: str) -> str:
+    """Nama baku. Nama yang tidak dikenal dikembalikan tanpa akhiran FC/AFC."""
+    key = _key(name)
+    if key in _ALIASES:
+        return _ALIASES[key]
+    cleaned = " ".join(t for t in name.split() if t.lower().strip(".") not in _DROP_TOKENS)
+    return cleaned.strip() or name.strip()
+
+
+def same_team(a: str, b: str) -> bool:
+    return _key(canonical_team(a)) == _key(canonical_team(b))
+
+
+def slug(name: str) -> str:
+    return _key(canonical_team(name)).replace(" ", "-")
+
+
+def make_match_id(league: str, kickoff, home: str, away: str) -> str:
+    return f"{league}:{kickoff:%Y%m%d}:{slug(home)}-vs-{slug(away)}"

@@ -1,0 +1,93 @@
+# Semua angka yang memengaruhi keputusan ada di sini. Rahasia (API key) ada di .env.
+app:
+  mode: simulation            # satu-satunya mode yang didukung
+  timezone: Asia/Jakarta      # batas "hari" untuk eksposur dan stop-loss harian
+  initial_bankroll: 10000000  # modal virtual
+  currency: IDR
+  data_dir: data
+  log_level: INFO
+
+leagues:
+  EPL:
+    name: English Premier League
+    sport: soccer
+    odds_api_key: soccer_epl
+    thesportsdb_id: 4328
+    openfootball: en.1          # jadwal
+    datasets: premier-league    # riwayat hasil (GitHub datasets/football-datasets)
+    fpl: true                   # data cedera terstruktur (tanpa LLM)
+    history_seasons: [2024, 2025, 2026]
+    rss:
+      - https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml
+      - https://www.theguardian.com/football/premierleague/rss
+      - https://www.skysports.com/rss/11095
+  ISL:
+    name: Super League Indonesia
+    sport: soccer
+    odds_api_key: null          # tidak ada di The Odds API: isi odds manual
+    thesportsdb_id: 4790
+    history_seasons: [2025, 2026]
+    rss:
+      - https://sport.detik.com/sepakbola/liga-indonesia/rss
+  NBA:
+    name: NBA
+    sport: basketball
+    odds_api_key: basketball_nba
+    thesportsdb_id: 4387
+    balldontlie: true           # riwayat hasil butuh BALLDONTLIE_API_KEY
+    history_seasons: [2025, 2026]
+    rss:
+      - https://www.espn.com/espn/rss/nba/news
+      - https://sports.yahoo.com/nba/rss/
+
+odds:
+  margin_method: shin          # shin | proportional
+  regions: eu                  # The Odds API: 1 kredit per region per market
+  price_rule: median           # median (konservatif) | best
+  decision_lead_minutes: 60    # keputusan backtest dibuat sekian menit sebelum kickoff
+  cache_minutes: 10
+
+model:
+  soccer: poisson              # poisson | elo | logistic
+  basketball: elo              # elo | logistic
+  min_train_matches: 60
+  history_days: 900
+  full_confidence_matches: {soccer: 20, basketball: 30}
+  elo_soccer: {k: 20, home_advantage: 60, season_regression: 0.2, offseason_days: 60, use_margin: false}
+  elo_basketball: {k: 16, home_advantage: 80, season_regression: 0.25, offseason_days: 90, use_margin: true}
+  poisson: {half_life_days: 240, prior_matches: 4, max_goals: 10, dixon_coles: true}
+  logistic: {l2: 1.0, iterations: 300}
+
+news_adjustment:
+  points_per_impact: 0.015     # poin persen per 1 dampak x confidence
+  max_shift: 0.03              # batas keras +/- 3 poin persen
+
+# Batas dari spesifikasi dijaga di kode: nilai di sini hanya bisa memperketat.
+risk:
+  min_edge: 0.04
+  min_confidence: 0.6
+  kelly_fraction: 0.25
+  max_stake_pct: 0.02
+  max_daily_exposure_pct: 0.06
+  daily_stop_loss_pct: 0.05
+  min_stake: 10000
+  stake_rounding: 100
+  max_odds: null               # mis. 6.0 untuk menghindari longshot
+
+backtest:
+  match_duration_hours: {soccer: 2.25, basketball: 2.75}
+
+news:
+  enabled: true
+  provider: ollama             # ollama | openai | none (env LLM_PROVIDER menimpa)
+  model: qwen2.5:7b            # env LLM_MODEL menimpa
+  timeout_seconds: 120
+  max_retries: 2
+  max_articles_per_team: 5
+  max_chars_per_team: 1200
+  max_output_tokens: 220
+  daily_token_budget: 30000
+  cache_hours: 6
+  fetch_articles: false        # true: baca halaman artikel (patuh robots.txt), lebih boros token
+  llm_when_structured: false   # false: jika data cedera terstruktur ada, LLM tidak dipanggil
+  user_agent: "edge-sim-research/0.1 (riset simulasi pribadi)"

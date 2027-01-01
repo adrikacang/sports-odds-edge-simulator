@@ -1,0 +1,202 @@
+"""Konfigurasi dari config.yaml (angka) dan .env (rahasia), divalidasi Pydantic."""
+
+from __future__ import annotations
+
+import os
+from datetime import timedelta
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from dotenv import load_dotenv
+from pydantic import BaseModel, ConfigDict, Field
+
+from .schemas import Sport
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AppCfg(_Strict):
+    mode: Literal["simulation"] = "simulation"
+    timezone: str = "Asia/Jakarta"
+    initial_bankroll: float = Field(10_000_000, gt=0)
+    currency: str = "IDR"
+    data_dir: str = "data"
+    log_level: str = "INFO"
+
+
+class LeagueCfg(_Strict):
+    name: str
+    sport: Sport
+    odds_api_key: str | None = None
+    thesportsdb_id: int | None = None
+    openfootball: str | None = None
+    datasets: str | None = None
+    balldontlie: bool = False
+    fpl: bool = False
+    history_seasons: list[int] = Field(default_factory=lambda: [2025, 2026])
+    rss: list[str] = Field(default_factory=list)
+
+
+class OddsCfg(_Strict):
+    margin_method: Literal["shin", "proportional"] = "shin"
+    regions: str = "eu"
+    price_rule: Literal["median", "best"] = "median"
+    decision_lead_minutes: int = Field(60, ge=0)
+    cache_minutes: int = Field(10, ge=0)
+
+
+class EloCfg(_Strict):
+    k: float = Field(20, gt=0)
+    home_advantage: float = 60
+    season_regression: float = Field(0.2, ge=0, le=1)
+    offseason_days: int = Field(60, gt=0)
+    use_margin: bool = False
+
+
+class PoissonCfg(_Strict):
+    half_life_days: float = Field(240, gt=0)
+    prior_matches: float = Field(4, ge=0)
+    max_goals: int = Field(10, ge=5, le=20)
+    dixon_coles: bool = True
+
+
+class LogisticCfg(_Strict):
+    l2: float = Field(1.0, ge=0)
+    iterations: int = Field(300, gt=0)
+
+
+class ConfidenceCfg(_Strict):
+    soccer: int = Field(20, gt=0)
+    basketball: int = Field(30, gt=0)
+
+
+class ModelCfg(_Strict):
+    soccer: Literal["poisson", "elo", "logistic"] = "poisson"
+    basketball: Literal["elo", "logistic"] = "elo"
+    min_train_matches: int = Field(60, ge=1)
+    history_days: int = Field(900, ge=30)
+    full_confidence_matches: ConfidenceCfg = Field(default_factory=ConfidenceCfg)
+    elo_soccer: EloCfg = Field(default_factory=EloCfg)
+    elo_basketball: EloCfg = Field(
+        default_factory=lambda: EloCfg(
+            k=16, home_advantage=80, season_regression=0.25, offseason_days=90, use_margin=True
+        )
+    )
+    poisson: PoissonCfg = Field(default_factory=PoissonCfg)
+    logistic: LogisticCfg = Field(default_factory=LogisticCfg)
+
+
+class NewsAdjustCfg(_Strict):
+    points_per_impact: float = Field(0.015, ge=0)
+    max_shift: float = Field(0.03, ge=0, le=0.03)
+
+
+class RiskCfg(_Strict):
+    # Batas spesifikasi dipasang sebagai batas keras: hanya bisa diperketat lewat config.
+    min_edge: float = Field(0.04, ge=0.04, lt=1)
+    min_confidence: float = Field(0.6, ge=0.6, le=1)
+    kelly_fraction: float = Field(0.25, gt=0, le=0.25)
+    max_stake_pct: float = Field(0.02, gt=0, le=0.02)
+    max_daily_exposure_pct: float = Field(0.06, gt=0, le=0.06)
+    daily_stop_loss_pct: float = Field(0.05, gt=0, le=0.05)
+    min_stake: float = Field(10_000, ge=0)
+    stake_rounding: float = Field(100, gt=0)
+    max_odds: float | None = Field(None, gt=1)
+
+
+class DurationCfg(_Strict):
+    soccer: float = Field(2.25, gt=0)
+    basketball: float = Field(2.75, gt=0)
+
+
+class BacktestCfg(_Strict):
+    match_duration_hours: DurationCfg = Field(default_factory=DurationCfg)
+
+    def duration(self, sport: Sport) -> timedelta:
+        hours = getattr(self.match_duration_hours, sport.value)
+        return timedelta(hours=hours)
+
+
+class NewsCfg(_Strict):
+    enabled: bool = True
+    provider: Literal["ollama", "openai", "none"] = "ollama"
+    model: str = "qwen2.5:7b"
+    timeout_seconds: float = Field(120, gt=0)
+    max_retries: int = Field(2, ge=0, le=2)
+    max_articles_per_team: int = Field(5, ge=1)
+    max_chars_per_team: int = Field(1200, ge=100)
+    max_output_tokens: int = Field(220, ge=50)
+    daily_token_budget: int = Field(30_000, ge=0)
+    cache_hours: float = Field(6, ge=0)
+    fetch_articles: bool = False        # True: baca halaman artikel (patuh robots.txt), lebih boros token
+    llm_when_structured: bool = False   # False: jika data cedera terstruktur ada, LLM tidak dipanggil
+    user_agent: str = "edge-sim-research/0.1"
+
+
+class Settings(_Strict):
+    app: AppCfg = Field(default_factory=AppCfg)
+    leagues: dict[str, LeagueCfg] = Field(default_factory=dict)
+    odds: OddsCfg = Field(default_factory=OddsCfg)
+    model: ModelCfg = Field(default_factory=ModelCfg)
+    news_adjustment: NewsAdjustCfg = Field(default_factory=NewsAdjustCfg)
+    risk: RiskCfg = Field(default_factory=RiskCfg)
+    backtest: BacktestCfg = Field(default_factory=BacktestCfg)
+    news: NewsCfg = Field(default_factory=NewsCfg)
+    root: Path = Field(default_factory=Path.cwd)
+
+    def data_path(self, *parts: str) -> Path:
+        base = Path(self.app.data_dir)
+        if not base.is_absolute():
+            base = self.root / base
+        return base.joinpath(*parts)
+
+    def database_url(self) -> str:
+        url = os.getenv("DATABASE_URL", "").strip()
+        if url:
+            return url
+        path = self.data_path("edge_sim.db")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return f"sqlite:///{path.as_posix()}"
+
+    @staticmethod
+    def secret(name: str) -> str | None:
+        value = os.getenv(name, "").strip()
+        return value or None
+
+
+def find_root() -> Path:
+    explicit = os.getenv("EDGE_SIM_HOME", "").strip()
+    if explicit:
+        return Path(explicit).resolve()
+    here = Path.cwd().resolve()
+    for folder in (here, *here.parents):
+        if (folder / "config.yaml").is_file():
+            return folder
+    return Path(__file__).resolve().parents[3]
+
+
+def load_settings(path: str | os.PathLike[str] | None = None) -> Settings:
+    if path is None:
+        path = os.getenv("EDGE_SIM_CONFIG", "").strip() or None
+    root = find_root() if path is None else Path(path).resolve().parent
+    load_dotenv(root / ".env", override=False)
+    file = Path(path) if path else root / "config.yaml"
+    raw = yaml.safe_load(file.read_text(encoding="utf-8")) if file.is_file() else {}
+    raw = raw or {}
+    news = dict(raw.get("news") or {})
+    if os.getenv("LLM_PROVIDER", "").strip():
+        news["provider"] = os.environ["LLM_PROVIDER"].strip().lower()
+    if os.getenv("LLM_MODEL", "").strip():
+        news["model"] = os.environ["LLM_MODEL"].strip()
+    if news:
+        raw["news"] = news
+    return Settings(**raw, root=root)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return load_settings()

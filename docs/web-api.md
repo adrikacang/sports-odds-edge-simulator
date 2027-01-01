@@ -1,0 +1,205 @@
+# Kontrak API halaman web
+
+Semua endpoint berada di origin yang sama dengan halaman (`http://127.0.0.1:8000`), JSON UTF-8.
+
+- Waktu: ISO 8601 UTC berakhiran `Z`. Halaman menampilkannya dalam `status.timezone` (WIB).
+- Uang: number dalam `status.currency` (IDR).
+- Probabilitas, edge, ROI, CLV, drawdown: pecahan (`0.04` berarti 4%).
+- Nilai yang tidak bisa dihitung: `null`.
+- Error: HTTP 4xx/5xx dengan body `{"detail": "pesan berbahasa Indonesia"}`.
+- `draw` bernilai `null` atau tidak ada untuk basket.
+
+## GET /api/status
+
+```json
+{
+  "mode": "simulation",
+  "currency": "IDR",
+  "timezone": "Asia/Jakarta",
+  "initial_bankroll": 10000000,
+  "leagues": [
+    {"key": "EPL", "name": "English Premier League", "sport": "soccer", "market": "1X2",
+     "odds_source": "manual",
+     "history": {"matches": 550, "updated_at": "2027-01-01T09:00:00Z", "note": null}}
+  ],
+  "keys": {"ODDS_API_KEY": false, "BALLDONTLIE_API_KEY": false},
+  "news": {"enabled": true, "provider": "ollama", "model": "qwen2.5:7b", "available": false, "detail": "Ollama tidak terjangkau"},
+  "models": {"soccer": ["poisson", "elo", "logistic"], "basketball": ["elo", "logistic"],
+             "default": {"soccer": "poisson", "basketball": "elo"}},
+  "risk": {"min_edge": 0.04, "min_confidence": 0.6, "kelly_fraction": 0.25, "max_stake_pct": 0.02,
+           "max_daily_exposure_pct": 0.06, "daily_stop_loss_pct": 0.05},
+  "datasets": [
+    {"key": "sample", "label": "Data sintetis (contoh)", "synthetic": true,
+     "from": "2024-08-01T00:00:00Z", "to": "2026-05-30T00:00:00Z",
+     "leagues": [{"key": "EPL-SIM", "sport": "soccer", "matches": 760}]}
+  ]
+}
+```
+
+`odds_source` bernilai `"theoddsapi"` atau `"manual"`.
+
+## POST /api/backtest
+
+Body (semua opsional kecuali `dataset`):
+
+```json
+{"dataset": "sample", "leagues": ["EPL-SIM"], "soccer_model": "poisson", "basketball_model": "elo",
+ "initial_bankroll": 10000000, "use_news": true, "start_date": "2025-08-01", "end_date": null}
+```
+
+Respons:
+
+```json
+{
+  "run_id": "bt-20270101-163000",
+  "dataset": "sample",
+  "synthetic": true,
+  "params": {},
+  "summary": {
+    "n_matches": 1000, "n_bets": 150, "wins": 60, "hit_rate": 0.40,
+    "total_staked": 20000000, "profit": 600000, "roi": 0.03, "roi_ci_low": -0.02, "roi_ci_high": 0.08,
+    "initial_bankroll": 10000000, "final_bankroll": 10600000, "growth": 0.06,
+    "max_drawdown": 0.12, "avg_odds": 2.4, "avg_edge": 0.07,
+    "clv_mean": 0.02, "clv_fair_mean": 0.01, "clv_beat_rate": 0.55,
+    "brier_model": 0.58, "brier_model_no_news": 0.59, "brier_market": 0.57, "brier_closing": 0.56,
+    "log_loss_model": 0.98, "log_loss_closing": 0.96,
+    "skipped": {"edge": 800, "confidence": 20, "stop_loss": 2, "exposure": 5, "odds": 0, "stake": 0},
+    "verdict": {"level": "warning", "title": "Belum ada bukti edge", "detail": "..."}
+  },
+  "equity": [{"t": "2025-08-01T12:00:00Z", "bankroll": 10000000}],
+  "calibration": {
+    "model": [{"p_mean": 0.07, "observed": 0.06, "n": 120}],
+    "closing": [{"p_mean": 0.08, "observed": 0.07, "n": 130}]
+  },
+  "by_league": [{"league": "EPL-SIM", "n_bets": 100, "profit": 400000, "roi": 0.03, "clv_mean": 0.01}],
+  "bets": [
+    {"kickoff": "2025-08-16T14:00:00Z", "league": "EPL-SIM", "home": "A", "away": "B", "selection": "home",
+     "odds": 2.10, "closing_odds": 2.00, "clv": 0.05, "p_model": 0.52, "p_market": 0.47, "edge": 0.092,
+     "stake": 150000, "score": "2-1", "result": "won", "pnl": 165000, "bankroll_after": 10165000}
+  ]
+}
+```
+
+`verdict.level`: `good`, `warning`, atau `bad`. Jika `synthetic` true, halaman wajib menampilkan peringatan
+bahwa hasil data sintetis bukan bukti edge di pasar nyata.
+
+## GET /api/matches?league=EPL&days=7
+
+Laga mendatang untuk paper trading.
+
+```json
+{
+  "league": "EPL",
+  "generated_at": "2027-01-01T09:30:00Z",
+  "note": null,
+  "matches": [
+    {
+      "match_id": "EPL:20270102:arsenal-vs-ipswich-town",
+      "league": "EPL", "sport": "soccer", "kickoff": "2027-01-02T15:00:00Z",
+      "home": "Arsenal", "away": "Ipswich Town",
+      "probabilities": {"model": {"home": 0.56, "draw": 0.23, "away": 0.21},
+                        "market": {"home": 0.52, "draw": 0.26, "away": 0.22}},
+      "confidence": 0.9,
+      "news_shift": 0.01,
+      "news": [{"team": "Arsenal", "impact": -1.0, "confidence": 0.8, "absent_players": ["Saka"],
+                "sources": ["https://..."], "origin": "structured", "as_of": "2027-01-01T08:00:00Z"}],
+      "odds": {"home": 1.90, "draw": 3.50, "away": 4.20, "source": "manual", "captured_at": "2027-01-01T09:00:00Z"},
+      "evaluation": {"selection": "home", "odds": 1.90, "p_model": 0.56, "edge": 0.064, "stake": 177700,
+                     "action": "bet", "alasan": "..."},
+      "bet": null
+    }
+  ]
+}
+```
+
+- `probabilities.model` null: riwayat hasil belum dimuat atau tim tidak dikenal.
+- `odds` null: belum ada odds (isi manual). Tanpa odds, `evaluation` null.
+- `bet` terisi `{"id": 1, "selection": "home", "odds": 1.9, "stake": 177700, "status": "pending"}` bila laga sudah dipasang.
+
+## POST /api/odds
+
+Input odds manual. `kind`: `decision` (default) atau `closing`.
+
+```json
+{"match_id": "...", "home": 1.90, "draw": 3.50, "away": 4.20, "kind": "decision"}
+```
+
+Respons: `{"ok": true, "match": <objek laga seperti di atas>}`.
+
+## POST /api/bets
+
+Jalankan aturan keputusan dan catat taruhan VIRTUAL. Stake ditentukan mesin, bukan pengguna.
+
+```json
+{"match_ids": ["..."]}
+```
+
+Respons:
+
+```json
+{"decisions": [{"match_id": "...", "home_team": "A", "away_team": "B", "market": "1X2", "selection": "home",
+                "odds": 1.9, "p_model": 0.56, "edge": 0.064, "stake": 177700, "action": "bet", "alasan": "..."}],
+ "account": {}}
+```
+
+## GET /api/account
+
+```json
+{
+  "initial_bankroll": 10000000, "bankroll": 10000000, "open_exposure": 177700, "available": 9822300,
+  "today": {"date": "2027-01-01", "start_bankroll": 10000000, "exposure": 177700, "realized_pnl": 0,
+            "stop_loss_active": false},
+  "summary": {"n_bets": 1, "wins": 0, "losses": 0, "pending": 1, "profit": 0, "roi": null,
+              "hit_rate": null, "clv_mean": null},
+  "bets": [
+    {"id": 1, "match_id": "...", "decided_at": "2027-01-01T09:00:00Z", "kickoff": "2027-01-02T15:00:00Z",
+     "league": "EPL", "sport": "soccer", "home": "A", "away": "B", "selection": "home", "odds": 1.9,
+     "closing_odds": null, "clv": null, "p_model": 0.56, "edge": 0.064, "stake": 177700,
+     "status": "pending", "score": null, "pnl": null, "alasan": "..."}
+  ]
+}
+```
+
+`status`: `pending`, `won`, `lost`, `void`.
+
+## POST /api/check-scores
+
+Ambil hasil pertandingan lalu selesaikan taruhan virtual. Body `{}`.
+
+```json
+{"checked": 3,
+ "settled": [{"bet_id": 1, "match": "A vs B", "score": "2-1", "status": "won", "pnl": 160000}],
+ "still_pending": 2,
+ "errors": [],
+ "account": {}}
+```
+
+## POST /api/results
+
+Skor manual: `{"match_id": "...", "home_score": 2, "away_score": 1}`. Respons sama dengan check-scores.
+
+## POST /api/closing-snapshot
+
+Simpan closing odds untuk taruhan yang belum mulai (butuh ODDS_API_KEY). Body `{}`.
+Respons: `{"captured": 1, "errors": []}`.
+
+## POST /api/account/reset
+
+`{"initial_bankroll": 10000000}` membuat akun simulasi baru (akun lama diarsipkan). Respons: objek account.
+
+## POST /api/data/refresh
+
+`{"league": "ISL"}` memuat riwayat hasil dan jadwal di latar belakang. Respons 202: `{"state": "running"}`.
+
+## GET /api/data/status
+
+```json
+{"leagues": {"EPL": {"state": "idle", "matches": 550, "updated_at": "2027-01-01T09:00:00Z", "message": null}}}
+```
+
+`state`: `idle`, `running`, `error`.
+
+## POST /api/news/refresh
+
+`{"match_ids": ["..."]}` menjalankan News Agent.
+Respons: `{"signals": 2, "llm_calls": 1, "tokens_estimated": 900, "skipped_low_edge": 1, "errors": []}`.
