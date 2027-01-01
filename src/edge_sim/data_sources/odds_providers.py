@@ -15,6 +15,7 @@ from ..common.config import ApifyActorCfg
 from ..common.logging import get_logger
 from ..common.schemas import Sport, to_utc
 from ..common.teams import canonical_team
+from ..odds.margin import plausible
 from .http import Fetch, SourceError, http_fetch
 
 log = get_logger("data.odds")
@@ -115,6 +116,16 @@ def _dig(item: Any, path: str) -> Any:
     return item
 
 
+def _decimal(value: Any, odds_format: str) -> float:
+    """Odds desimal. Format Amerika: +145 menjadi 2,45 dan -175 menjadi 1,571."""
+    if odds_format == "decimal":
+        return float(value)
+    price = 100.0 if str(value).strip().upper() in {"EVEN", "EV"} else float(value)
+    if abs(price) < 100:
+        raise ValueError("odds Amerika harus -100 ke bawah atau +100 ke atas")
+    return 1 + (price / 100 if price > 0 else 100 / -price)
+
+
 class ApifyOdds:
     """Jalankan satu actor Apify dan petakan hasilnya lewat `fields` di config (mis. `odds.home`)."""
 
@@ -132,14 +143,13 @@ class ApifyOdds:
         if not isinstance(items, list):
             raise SourceError("actor Apify tidak mengembalikan daftar item")
         fields = self.actor.fields
+        paths = {"home": fields.home_odds, "draw": fields.draw_odds, "away": fields.away_odds}
         events, bad = [], 0
         for item in items:
             try:
-                prices = {"home": float(_dig(item, fields.home_odds)), "away": float(_dig(item, fields.away_odds))}
-                if sport is Sport.SOCCER:
-                    prices["draw"] = float(_dig(item, fields.draw_odds))
-                if min(prices.values()) <= 1:
-                    raise ValueError("odds <= 1")
+                prices = {k: _decimal(_dig(item, paths[k]), self.actor.odds_format) for k in sport.selections}
+                if not plausible(list(prices.values())):  # mis. +150 (Amerika) terbaca sebagai desimal 150
+                    raise ValueError("odds tidak wajar")
                 events.append(OddsEvent(
                     home=canonical_team(str(_dig(item, fields.home_team)), sport.value),
                     away=canonical_team(str(_dig(item, fields.away_team)), sport.value),
@@ -149,7 +159,7 @@ class ApifyOdds:
             except (KeyError, IndexError, ValueError, TypeError):
                 bad += 1
         if items and not events:
-            raise SourceError("tidak satu pun item Apify cocok dengan odds.apify.*.fields di config.yaml")
+            raise SourceError("tidak satu pun item Apify cocok dengan `fields` atau `odds_format` di odds.apify (config.yaml)")
         if bad:
             log.warning("item apify dilewati", extra={"bad": bad, "ok": len(events)})
         return events

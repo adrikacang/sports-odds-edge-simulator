@@ -24,6 +24,11 @@ def overround(odds: Sequence[float]) -> float:
     return sum(implied_probabilities(odds)) - 1.0
 
 
+def plausible(odds: Sequence[float]) -> bool:
+    """Total peluang tersirat satu pasar lengkap harus 95-130%; di luar itu angkanya hampir pasti salah baca."""
+    return 0.95 <= sum(implied_probabilities(odds)) <= 1.30
+
+
 def remove_margin_proportional(odds: Sequence[float]) -> list[float]:
     implied = implied_probabilities(odds)
     total = sum(implied)

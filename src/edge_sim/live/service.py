@@ -26,7 +26,7 @@ from ..ledger.db import SETTLED, DecisionRow, Ledger
 from ..models import AVAILABLE, build_model, default_model, model_confidence
 from ..models.base import Prediction
 from ..odds.candidates import build_candidates, could_clear_edge
-from ..odds.margin import fair_probabilities
+from ..odds.margin import fair_probabilities, overround, plausible
 from ..odds.news_adjust import adjust_for_news, latest_signal
 
 log = get_logger("live")
@@ -226,9 +226,9 @@ class LiveService:
             captured = min(now, kickoff - timedelta(minutes=1))
         quote = OddsQuote(match_id=match_id, bookmaker=MANUAL, kind=kind, captured_at=captured,
                           home=home, draw=draw if match.sport is Sport.SOCCER else None, away=away)
-        total = sum(1 / price for price in quote.prices(match.sport).values())
-        if not 0.95 <= total <= 1.30:
-            raise ValueError(f"Odds tidak wajar (total peluang tersirat {total:.0%}). Periksa lagi angkanya.")
+        prices = list(quote.prices(match.sport).values())
+        if not plausible(prices):
+            raise ValueError(f"Odds tidak wajar (total peluang tersirat {1 + overround(prices):.0%}). Periksa lagi angkanya.")
         self.ledger.upsert_matches([match])
         self.ledger.add_odds(quote, MANUAL)
         if kind == "closing":

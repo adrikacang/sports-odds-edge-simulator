@@ -142,7 +142,7 @@ Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat.
 | `THESPORTSDB_KEY` | Opsional untuk Championship, La Liga, dan Super League; kosong = kunci publik `123` |
 | `POSTGRES_PASSWORD` | Wajib hanya untuk Docker (huruf dan angka saja) |
 | `DOCKER_OLLAMA_URL` | Docker memakai Ollama di PC: `http://host.docker.internal:11434` |
-| `APIFY_TOKEN` | Hanya bila memakai adapter Apify (atur juga `odds.apify.<LIGA>` di `config.yaml`) |
+| `APIFY_TOKEN` | Hanya bila memakai adapter Apify (atur juga `odds.apify.<LIGA>` di `config.yaml`; pakai `odds_format: american` bila actor mengirim +145 / -175) |
 | `LLM_PROVIDER`, `LLM_MODEL` | `ollama`, `openai`, atau `none` |
 | `OLLAMA_URL`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` | Alamat dan kunci LLM |
 | `DATABASE_URL` | Kosong = SQLite `data/edge_sim.db`; Postgres: `postgresql+psycopg://...` |
@@ -312,7 +312,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 189 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 194 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 

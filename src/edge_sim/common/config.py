@@ -55,6 +55,7 @@ class ApifyFieldsCfg(_Strict):
 class ApifyActorCfg(_Strict):
     actor: str
     input: dict = Field(default_factory=dict)
+    odds_format: Literal["decimal", "american"] = "decimal"  # american: +145 / -175
     fields: ApifyFieldsCfg = Field(default_factory=ApifyFieldsCfg)
 
 

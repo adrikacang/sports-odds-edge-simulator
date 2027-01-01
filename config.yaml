@@ -74,6 +74,7 @@ odds:
   #    ISL:
   #      actor: nama-pengguna/nama-actor
   #      input: {}
+  #      odds_format: decimal   # american bila actor mengirim +145 / -175
   #      fields: {home_team: home, away_team: away, kickoff: start_time,
   #               home_odds: odds.home, draw_odds: odds.draw, away_odds: odds.away}
 

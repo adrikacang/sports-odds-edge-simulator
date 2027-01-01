@@ -94,8 +94,10 @@ def ensure_port_free() -> None:
 def prepare_images() -> None:
     print("Menyiapkan image. Pertama kali mengunduh sekitar 0,5 GB; selanjutnya cepat.")
     docker("compose", "pull", "--policy", "missing", "--ignore-buildable", "--quiet")
-    if docker("compose", "build", "--quiet").returncode and not succeeds("image", "inspect", IMAGE):
-        sys.exit("Image aplikasi gagal dibuat. Periksa internet, lalu jalankan lagi.")
+    if docker("compose", "build", "--quiet").returncode:
+        if not succeeds("image", "inspect", IMAGE):
+            sys.exit("Image aplikasi gagal dibuat. Periksa internet, lalu jalankan lagi.")
+        print("Image tidak bisa diperbarui (mungkin belum ada internet). Yang dipakai adalah image sebelumnya.")
 
 
 def start_containers() -> None:
