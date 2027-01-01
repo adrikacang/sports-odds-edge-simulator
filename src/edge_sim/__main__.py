@@ -1,0 +1,139 @@
+"""CLI: python -m edge_sim <perintah>. Mode simulasi saja; tidak ada fungsi memasang taruhan ke bandar."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date
+
+from .common.config import load_settings
+from .common.logging import setup_logging
+
+
+def _print(data) -> None:
+    print(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+
+
+def _daily(service, days: float) -> dict:
+    """Alur harian yang sama dengan workflow n8n, untuk Task Scheduler/cron tanpa Docker."""
+    errors: list[str] = []
+    for league in service.settings.leagues:
+        try:
+            service.refresh_history(league)
+        except Exception as exc:  # satu sumber gagal tidak menghentikan liga lain
+            errors.append(f"{league}: {exc}")
+    scores = service.check_scores()
+    targets = service.news_targets(days=days)["matches"]
+    news = service.refresh_news([m["match_id"] for m in targets]) if targets else None
+    found = service.candidates(days=days)
+    from .common.schemas import Candidate
+
+    decisions = service.decide([Candidate(**c) for c in found["candidates"]], record=True)
+    account = service.account()
+    return {
+        "settled": scores["settled"],
+        "news": news and {k: news[k] for k in ("signals", "llm_calls", "tokens_estimated")},
+        "decisions": [
+            {k: getattr(d, k) for k in ("match_id", "market", "selection", "odds", "p_model", "edge", "stake",
+                                        "action", "alasan")}
+            for d in decisions
+        ],
+        "skipped_matches": found["skipped"],
+        "bankroll": account["bankroll"],
+        "errors": errors + scores["errors"] + found["errors"],
+    }
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="edge-sim", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    web = sub.add_parser("web", help="jalankan halaman web lokal")
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", type=int, default=8000)
+    sample = sub.add_parser("sample-data", help="buat ulang dataset CSV sintetis")
+    sample.add_argument("--seed", type=int, default=2027)
+    backtest = sub.add_parser("backtest", help="backtest walk-forward + laporan")
+    backtest.add_argument("--dataset", default="sample")
+    backtest.add_argument("--leagues", nargs="*")
+    backtest.add_argument("--soccer-model", choices=["poisson", "elo", "logistic"])
+    backtest.add_argument("--basketball-model", choices=["elo", "logistic"])
+    backtest.add_argument("--bankroll", type=float)
+    backtest.add_argument("--no-news", action="store_true")
+    backtest.add_argument("--start", type=date.fromisoformat)
+    backtest.add_argument("--end", type=date.fromisoformat)
+    refresh = sub.add_parser("refresh", help="muat riwayat hasil dan jadwal")
+    refresh.add_argument("--league")
+    daily = sub.add_parser("daily", help="alur harian: data, skor, berita, keputusan virtual")
+    daily.add_argument("--days", type=float, default=1)
+    closing = sub.add_parser("closing", help="simpan closing odds untuk taruhan yang segera mulai")
+    closing.add_argument("--window", type=float, default=None, help="menit sebelum kickoff")
+    sub.add_parser("check-scores", help="selesaikan taruhan virtual yang sudah ada skornya")
+    picks = sub.add_parser("picks", help="buat Excel daftar taruhan virtual (tim dan jumlah)")
+    picks.add_argument("--days", type=float, default=2)
+    picks.add_argument("--out", help="lokasi file .xlsx (default data/picks/)")
+    picks.add_argument("--odds-file", help="Excel berisi lembar 'Isi Odds' yang sudah diisi")
+    picks.add_argument("--no-record", action="store_true", help="jangan catat di ledger")
+    args = parser.parse_args(argv)
+
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")
+    settings = load_settings()
+    setup_logging(settings.app.log_level, settings.root / "logs", console=args.command == "web")
+
+    if args.command == "web":
+        import uvicorn
+
+        from .live.service import LiveService
+        from .web.app import create_app
+
+        print(f"Buka http://{args.host}:{args.port} (Ctrl+C untuk berhenti)")
+        uvicorn.run(create_app(LiveService(settings)), host=args.host, port=args.port, log_level="warning")
+    elif args.command == "sample-data":
+        from .data_sources.csv_dataset import write_dataset
+        from .data_sources.synthetic import generate
+
+        dataset = generate(args.seed)
+        write_dataset(settings.data_path("sample"), dataset)
+        print(f"{len(dataset.matches)} laga sintetis ditulis ke {settings.data_path('sample')}")
+    elif args.command == "backtest":
+        from .backtest.service import run_dataset_backtest
+
+        run = run_dataset_backtest(
+            settings, args.dataset, args.leagues, args.soccer_model, args.basketball_model, args.bankroll,
+            not args.no_news, args.start, args.end,
+        )
+        with open(f"{run['report_dir']}/report.md", encoding="utf-8") as handle:
+            print(handle.read())
+        print(f"Laporan dan grafik: {run['report_dir']}")
+    else:
+        from .live.service import LiveService
+
+        service = LiveService(settings)
+        if args.command == "refresh":
+            for league in [args.league] if args.league else list(settings.leagues):
+                try:
+                    _print(service.refresh_history(league))
+                except Exception as exc:
+                    _print({"league": league, "error": str(exc)})
+        elif args.command == "daily":
+            _print(_daily(service, args.days))
+            path = service.picks_path()
+            service.export_picks(path, days=max(args.days, 2), record=False)
+            print(f"Excel: {path}")
+        elif args.command == "picks":
+            if args.odds_file:
+                _print(service.import_odds(args.odds_file))
+            path = args.out or service.picks_path()
+            _print(service.export_picks(path, days=args.days, record=not args.no_record))
+            print(f"Excel: {path}")
+        elif args.command == "closing":
+            _print(service.closing_snapshot(args.window))
+        elif args.command == "check-scores":
+            result = service.check_scores()
+            result.pop("account")
+            _print(result)
+
+
+if __name__ == "__main__":
+    main()

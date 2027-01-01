@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
 from datetime import datetime, time, timedelta, timezone
-from typing import Iterable, Sequence
+from pathlib import Path
+from typing import Iterable, Iterator, Sequence
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import JSON, DateTime, Float, Index, Integer, String, Text, create_engine, func, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.types import TypeDecorator
 
+from ..common.locks import file_lock
 from ..common.schemas import Decision, Match, NewsSignal, OddsQuote, Sport, to_utc
 from ..decision.risk import DayState
 from ..odds.margin import fair_probabilities
@@ -142,9 +145,42 @@ class Ledger:
         Base.metadata.create_all(self.engine)
         self._session = sessionmaker(self.engine, expire_on_commit=False)
         self.lock = threading.RLock()  # satu penulis pada satu waktu (server web multi-thread)
+        self._held = threading.local()
 
     def session(self) -> Session:
         return self._session()
+
+    @contextmanager
+    def exclusive(self) -> Iterator[None]:
+        """Satu penulis keputusan pada satu waktu, juga antarproses (web, Decision API, CLI). Reentrant."""
+        if getattr(self._held, "active", False):
+            yield
+            return
+        with self.lock, self._process_lock():
+            self._held.active = True
+            try:
+                yield
+            finally:
+                self._held.active = False
+
+    @contextmanager
+    def _process_lock(self) -> Iterator[None]:
+        if self.engine.dialect.name == "postgresql":
+            key = {"key": 7_345_221}
+            with self.engine.connect() as connection:
+                connection.execute(text("SELECT pg_advisory_lock(:key)"), key)
+                try:
+                    yield
+                finally:
+                    connection.execute(text("SELECT pg_advisory_unlock(:key)"), key)
+                    connection.commit()
+            return
+        database = self.engine.url.database
+        if not database or database == ":memory:":
+            yield
+            return
+        with file_lock(Path(f"{database}.lock")):
+            yield
 
     # ---------- akun ----------
     def create_account(self, name: str, kind: str, initial_bankroll: float, now: datetime) -> AccountRow:
@@ -154,22 +190,29 @@ class Ledger:
             s.commit()
             return row
 
-    def active_account(self, initial_bankroll: float, now: datetime, kind: str = "paper") -> AccountRow:
-        with self.lock, self.session() as s:
-            row = s.scalar(
+    def _current_account(self, kind: str) -> AccountRow | None:
+        with self.session() as s:
+            return s.scalar(
                 select(AccountRow)
                 .where(AccountRow.kind == kind, AccountRow.archived == 0)
                 .order_by(AccountRow.id.desc())
             )
-        return row or self.create_account(kind, kind, initial_bankroll, now)
+
+    def active_account(self, initial_bankroll: float, now: datetime, kind: str = "paper") -> AccountRow:
+        row = self._current_account(kind)
+        if row:
+            return row
+        with self.exclusive():  # cek ulang: dua permintaan pertama tidak boleh membuat dua akun
+            return self._current_account(kind) or self.create_account(kind, kind, initial_bankroll, now)
 
     def reset_account(self, initial_bankroll: float, now: datetime, kind: str = "paper") -> AccountRow:
         """Akun lama diarsipkan (tidak dihapus)."""
-        with self.lock, self.session() as s:
-            for row in s.scalars(select(AccountRow).where(AccountRow.kind == kind, AccountRow.archived == 0)):
-                row.archived = 1
-            s.commit()
-        return self.create_account(kind, kind, initial_bankroll, now)
+        with self.exclusive():
+            with self.session() as s:
+                for row in s.scalars(select(AccountRow).where(AccountRow.kind == kind, AccountRow.archived == 0)):
+                    row.archived = 1
+                s.commit()
+            return self.create_account(kind, kind, initial_bankroll, now)
 
     def account(self, account_id: int) -> AccountRow:
         with self.session() as s:
@@ -204,12 +247,18 @@ class Ledger:
             s.add(OddsRow(source=source, **quote.model_dump()))
             s.commit()
 
+    def matches(self, league: str) -> list[Match]:
+        with self.session() as s:
+            return [_match_from_row(row) for row in s.scalars(select(MatchRow).where(MatchRow.league == league))]
+
     def latest_odds(
-        self, match_id: str, kind: str = "decision", before: datetime | None = None
+        self, match_id: str, kind: str = "decision", before: datetime | None = None, source: str | None = None
     ) -> tuple[OddsQuote, str] | None:
         query = select(OddsRow).where(OddsRow.match_id == match_id, OddsRow.kind == kind)
         if before is not None:
             query = query.where(OddsRow.captured_at <= before)
+        if source is not None:
+            query = query.where(OddsRow.source == source)
         with self.session() as s:
             row = s.scalar(query.order_by(OddsRow.captured_at.desc(), OddsRow.id.desc()))
             if row is None:
@@ -315,6 +364,17 @@ class Ledger:
             s.commit()
         return updated
 
+    def void_bet(self, decision_id: int, now: datetime, reason: str) -> DecisionRow | None:
+        """Batalkan taruhan pending (mis. laga dijadwal ulang): stake kembali, laba/rugi nol."""
+        with self.exclusive(), self.session() as s:
+            row = s.get(DecisionRow, decision_id)
+            if row is None or row.status != "pending":
+                return None
+            row.status, row.pnl, row.settled_at = "void", 0.0, now
+            row.reason = f"{row.reason}; dibatalkan: {reason}"
+            s.commit()
+            return row
+
     def settle_match(self, match: Match, now: datetime) -> list[DecisionRow]:
         """Selesaikan semua taruhan pending (semua akun paper) untuk satu laga berskor."""
         if not match.finished:
@@ -322,7 +382,7 @@ class Ledger:
         if match.sport is Sport.BASKETBALL and match.result == "draw":
             raise ValueError("skor basket tidak boleh seri")
         settled: list[DecisionRow] = []
-        with self.lock:
+        with self.exclusive():
             with self.session() as s:
                 rows = list(
                     s.scalars(

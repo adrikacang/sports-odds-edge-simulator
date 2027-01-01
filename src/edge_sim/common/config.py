@@ -41,12 +41,32 @@ class LeagueCfg(_Strict):
     rss: list[str] = Field(default_factory=list)
 
 
+class ApifyFieldsCfg(_Strict):
+    """Nama kolom hasil actor (boleh bertitik, mis. `odds.home`)."""
+
+    home_team: str = "home_team"
+    away_team: str = "away_team"
+    kickoff: str = "commence_time"
+    home_odds: str = "home_odds"
+    draw_odds: str = "draw_odds"
+    away_odds: str = "away_odds"
+
+
+class ApifyActorCfg(_Strict):
+    actor: str
+    input: dict = Field(default_factory=dict)
+    fields: ApifyFieldsCfg = Field(default_factory=ApifyFieldsCfg)
+
+
 class OddsCfg(_Strict):
     margin_method: Literal["shin", "proportional"] = "shin"
     regions: str = "eu"
     price_rule: Literal["median", "best"] = "median"
     decision_lead_minutes: int = Field(60, ge=0)
     cache_minutes: int = Field(10, ge=0)
+    max_age_hours: float = Field(24, gt=0)  # odds lebih tua dari ini tidak dipakai memasang
+    closing_window_minutes: int = Field(90, ge=5)
+    apify: dict[str, ApifyActorCfg] = Field(default_factory=dict)  # kunci = kode liga
 
 
 class EloCfg(_Strict):

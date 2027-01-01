@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 
 from fastapi import Depends, FastAPI
 from pydantic import BaseModel
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ..common.schemas import Match
 from .harness import NewsHarness, llm_status, result_entry
 
 app = FastAPI(title="edge-sim news agent (simulasi)")
+# Tolak Host asing (cegah DNS rebinding dari browser); nama layanan Docker ditambah lewat env.
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=[h.strip() for h in os.getenv("EDGE_SIM_ALLOWED_HOSTS", "127.0.0.1,localhost,testserver").split(",")
+                   if h.strip()],
+)
 
 
 @lru_cache(maxsize=1)

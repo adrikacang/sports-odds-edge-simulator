@@ -14,13 +14,13 @@ _ALIASES: dict[str, str] = {
     "nott forest": "Nottingham Forest",
     "wolves": "Wolverhampton Wanderers",
     "wolverhampton": "Wolverhampton Wanderers",
-    "spurs": "Tottenham Hotspur",
     "tottenham": "Tottenham Hotspur",
     "newcastle": "Newcastle United",
     "leeds": "Leeds United",
     "west ham": "West Ham United",
     "brighton": "Brighton and Hove Albion",
     "brighton hove albion": "Brighton and Hove Albion",
+    "brighton and hove albion": "Brighton and Hove Albion",
     "coventry": "Coventry City",
     "hull": "Hull City",
     "ipswich": "Ipswich Town",
@@ -34,6 +34,9 @@ _ALIASES: dict[str, str] = {
     "la lakers": "Los Angeles Lakers",
 }
 
+# Julukan yang juga dipakai tim cabang lain (San Antonio Spurs).
+_SOCCER_ALIASES: dict[str, str] = {"spurs": "Tottenham Hotspur"}
+
 _DROP_TOKENS = {"fc", "afc", "cf"}
 
 
@@ -44,11 +47,13 @@ def _key(name: str) -> str:
     return " ".join(t for t in text.split() if t not in _DROP_TOKENS)
 
 
-def canonical_team(name: str) -> str:
+def canonical_team(name: str, sport: str | None = None) -> str:
     """Nama baku. Nama yang tidak dikenal dikembalikan tanpa akhiran FC/AFC."""
     key = _key(name)
     if key in _ALIASES:
         return _ALIASES[key]
+    if sport != "basketball" and key in _SOCCER_ALIASES:
+        return _SOCCER_ALIASES[key]
     cleaned = " ".join(t for t in name.split() if t.lower().strip(".") not in _DROP_TOKENS)
     return cleaned.strip() or name.strip()
 

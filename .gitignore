@@ -9,3 +9,4 @@ data/*
 !data/sample/
 logs/
 reports/
+frontend/node_modules/

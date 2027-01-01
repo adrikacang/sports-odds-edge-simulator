@@ -32,7 +32,8 @@ def test_bootstrap_interval_brackets_roi():
 
 
 def _summary(**overrides):
-    base = {"n_bets": 500, "clv_fair_mean": 0.02, "roi_ci_low": 0.01, "brier_model": 0.55, "brier_closing": 0.56}
+    base = {"n_bets": 500, "clv_fair_mean": 0.02, "roi_ci_low": 0.01, "brier_model_vs_closing": 0.55,
+            "brier_closing": 0.56}
     return {**base, **overrides}
 
 
@@ -43,4 +44,4 @@ def test_verdict_levels():
     # ROI boleh positif, tetapi tanpa CLV tidak ada klaim edge.
     assert verdict(_summary(clv_fair_mean=-0.01))["level"] == "bad"
     assert verdict(_summary(roi_ci_low=-0.03))["level"] == "warning"
-    assert "Brier" in verdict(_summary(brier_model=0.6))["detail"]
+    assert "Brier" in verdict(_summary(brier_model_vs_closing=0.6))["detail"]

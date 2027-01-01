@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -260,7 +261,8 @@ class NewsHarness:
         haystack = fold(text)
         players = list(dict.fromkeys(
             name.strip() for name in verdict.absent_players
-            if fold(name).strip() and fold(name).strip() in haystack
+            # Harus kata utuh: "Son" tidak boleh cocok dengan "season".
+            if fold(name).strip() and re.search(rf"(?<!\w){re.escape(fold(name).strip())}(?!\w)", haystack)
         ))
         run.result.signals.append(
             self._signal(match, team, players, verdict.impact, verdict.confidence, links, "llm")

@@ -199,6 +199,47 @@ Respons: `{"captured": 1, "errors": []}`.
 
 `state`: `idle`, `running`, `error`.
 
+## POST /api/risk-sim
+
+Simulator risiko Monte Carlo (edukasi). Stake dihitung dari `p_model` (keyakinan model), hasil laga diundi
+dari `p_true` (peluang sebenarnya), memakai aturan risiko yang sama dengan mesin keputusan.
+
+Body (semua opsional; nilai di bawah adalah default):
+
+```json
+{"odds": 2.1, "p_model": 0.52, "p_true": 0.47, "n_bets": 500, "bets_per_day": 3,
+ "initial_bankroll": 10000000, "paths": 2000, "seed": 1}
+```
+
+Batas: `odds` 1.01–100; `p_model`,`p_true` 0.001–0.999; `n_bets` 10–5000; `bets_per_day` 1–20;
+`paths` 100–5000; `paths x n_bets` maksimal 5.000.000.
+
+Respons:
+
+```json
+{
+  "edge_model": 0.092, "edge_true": -0.013, "eligible": true,
+  "stake_fraction": 0.02, "min_edge": 0.04,
+  "points": [{"bet": 0, "p5": 10000000, "p25": 10000000, "p50": 10000000, "p75": 10000000, "p95": 10000000}],
+  "final": {"p5": 7000000, "p50": 9300000, "p95": 12500000, "mean": 9500000},
+  "prob_loss": 0.68,
+  "max_drawdown": {"p50": 0.22, "p95": 0.41},
+  "prob_drawdown_over_20": 0.57,
+  "stop_loss_days_mean": 0.4,
+  "bets_placed_mean": 498.2
+}
+```
+
+- `stake_fraction`: porsi bankroll per taruhan sesudah 0.25 Kelly dan batas maksimum.
+- `eligible` false: edge model di bawah minimum, sehingga tidak ada taruhan sama sekali (garis datar).
+- `points`: paling banyak sekitar 101 titik untuk grafik.
+
+## GET /api/picks.xlsx?days=2
+
+Unduhan Excel (attachment) daftar taruhan virtual: lembar "Pilihan" (tim dan jumlah), "Isi Odds", dan
+"Dilewati". Berisi taruhan yang sudah dicatat dan usulan yang belum dicatat; tidak mencatat apa pun.
+Di halaman cukup tautan biasa: `<a href="/api/picks.xlsx?days=2" download>`.
+
 ## POST /api/news/refresh
 
 `{"match_ids": ["..."]}` menjalankan News Agent.

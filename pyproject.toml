@@ -20,6 +20,7 @@ dependencies = [
     "tzdata",
     "mcp>=1.10,<2",
     "psycopg[binary]>=3.2",
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]
@@ -32,7 +33,7 @@ edge-sim = "edge_sim.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-edge_sim = ["web/static/*"]
+edge_sim = ["web/static/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

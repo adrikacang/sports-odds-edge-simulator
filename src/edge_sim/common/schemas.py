@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Literal
 
@@ -19,6 +19,11 @@ class Sport(str, Enum):
     @property
     def market(self) -> str:
         return "1X2" if self is Sport.SOCCER else "ML"
+
+    @property
+    def fixture_tolerance(self) -> timedelta:
+        """Selisih waktu maksimum agar dua data dianggap laga yang sama (NBA main beruntun tiap 24 jam)."""
+        return timedelta(hours=36 if self is Sport.SOCCER else 12)
 
     @property
     def selections(self) -> tuple[str, ...]:
@@ -69,9 +74,9 @@ class OddsQuote(BaseModel):
     bookmaker: str = "market"
     kind: QuoteKind = "decision"
     captured_at: datetime
-    home: float = Field(gt=1.0)
-    draw: float | None = Field(None, gt=1.0)
-    away: float = Field(gt=1.0)
+    home: float = Field(gt=1.0, allow_inf_nan=False)
+    draw: float | None = Field(None, gt=1.0, allow_inf_nan=False)
+    away: float = Field(gt=1.0, allow_inf_nan=False)
 
     @field_validator("captured_at")
     @classmethod

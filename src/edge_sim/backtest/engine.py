@@ -139,6 +139,7 @@ def run_backtest(
         "margin_method": settings.odds.margin_method,
     }
 
+    priced = identical = 0
     equity = bankroll
     open_stake = 0.0
     pending: list[tuple[datetime, int, BetRecord]] = []
@@ -189,6 +190,9 @@ def run_backtest(
         result.decided_at.append(decided_at)
 
         closing = _pick_quote(quotes.get(match_id, []), "closing", match.kickoff)
+        if closing:
+            priced += 1
+            identical += closing.prices(match.sport) == quote.prices(match.sport)
         closing_probs = (
             fair_probabilities(closing.prices(match.sport), settings.odds.margin_method) if closing else None
         )
@@ -213,6 +217,8 @@ def run_backtest(
             heapq.heappush(pending, (bet.settle_at, sequence, bet))
 
     settle_until(None)
+    # Dataset "closing saja": harga keputusan sama persis dengan closing, jadi CLV tidak bermakna.
+    result.params["closing_only"] = bool(priced) and identical >= 0.99 * priced
     result.final_bankroll = equity
     if result.decided_at:
         result.equity.insert(0, (result.decided_at[0], bankroll))

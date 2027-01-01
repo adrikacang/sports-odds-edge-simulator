@@ -45,7 +45,16 @@ odds:
   regions: eu                  # The Odds API: 1 kredit per region per market
   price_rule: median           # median (konservatif) | best
   decision_lead_minutes: 60    # keputusan backtest dibuat sekian menit sebelum kickoff
-  cache_minutes: 10
+  cache_minutes: 10            # hemat kredit API
+  max_age_hours: 24            # odds lebih tua dari ini tidak dipakai memasang
+  closing_window_minutes: 90   # snapshot otomatis hanya untuk laga yang mulai dalam rentang ini
+  apify: {}                    # opsional, butuh APIFY_TOKEN. Pilih actor yang legal dipakai. Contoh:
+  #  apify:
+  #    ISL:
+  #      actor: nama-pengguna/nama-actor
+  #      input: {}
+  #      fields: {home_team: home, away_team: away, kickoff: start_time,
+  #               home_odds: odds.home, draw_odds: odds.draw, away_odds: odds.away}
 
 model:
   soccer: poisson              # poisson | elo | logistic
