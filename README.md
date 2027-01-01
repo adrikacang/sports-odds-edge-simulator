@@ -362,10 +362,9 @@ Log ada di folder `logs/`.
 
 Jangan anggap hal berikut sudah terbukti bekerja:
 
-- Panggilan nyata ke balldontlie dan adapter Apify, serta skor dari The Odds API. Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga serta 18 dari 18 laga Liga Champions cocok dengan jadwal, dan closing odds enam laga Championship tersimpan. Biayanya 1 kredit per liga.
+- Panggilan nyata ke balldontlie dan adapter Apify. Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga serta 18 dari 18 laga Liga Champions cocok dengan jadwal, dan closing odds serta skor enam laga Championship terambil. Biaya odds 1 kredit per liga.
 - LLM nyata: Ollama di PC ini maupun API kompatibel OpenAI.
 - Menjalankan kontainer di PC ini, termasuk Postgres dan bagian akhir `jalankan_n8n.bat` (menunggu layanan siap, memasang workflow). Image sudah terunduh dan terbangun, tetapi kontainer baru bisa menyala setelah Windows di-restart. Kedua workflow n8n sudah lulus impor dan eksekusi di n8n 3.7.9 (Docker, Linux) terhadap layanan tiruan. Langkah-langkahnya juga sudah diuji terhadap layanan asli tanpa n8n (`tests/test_n8n_flow.py`). Gabungan keduanya di Docker belum pernah dijalankan.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
 - Penjadwalan Task Scheduler/cron dan klien MCP pihak ketiga.
-- Satu siklus paper trading penuh pada laga nyata (dari odds sampai skor dan CLV).
 - Keuntungan model pada uang sungguhan. Tidak ada bukti edge.
