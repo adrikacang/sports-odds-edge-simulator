@@ -11,16 +11,33 @@
               "expression": "0 9 * * *"
             }
           ]
-        }
+        },
+        "misfirePolicy": "coalesce_owner"
       },
       "id": "1bd1b696-3105-5d24-9e09-c78714a3232b",
       "name": "Jadwal harian 09.00",
       "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.2,
+      "typeVersion": 1.4,
+      "position": [
+        -220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 60,
+        "unit": "seconds"
+      },
+      "id": "29a7a727-f07f-5394-b901-c340de3383f0",
+      "name": "Tunggu layanan siap",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
       "position": [
         0,
         300
-      ]
+      ],
+      "webhookId": "4d1b51b7-39e6-5f02-9c00-a2afd4739666"
     },
     {
       "parameters": {},
@@ -52,7 +69,10 @@
         220,
         300
       ],
-      "onError": "continueRegularOutput"
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
@@ -72,7 +92,10 @@
       "position": [
         440,
         300
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
@@ -201,7 +224,10 @@
       "position": [
         1760,
         300
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
@@ -237,7 +263,7 @@
       "id": "eb6ed1e9-a75c-5317-98c7-bbd11cc3be18",
       "name": "Setiap 30 menit",
       "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.2,
+      "typeVersion": 1.4,
       "position": [
         0,
         560
@@ -265,8 +291,8 @@
     },
     {
       "parameters": {
-        "content": "## Yang ini untuk diklik\n**Execute workflow**, lalu pilih **Jalankan sekarang**. Tanpa diklik pun berjalan sendiri pukul 09.00 WIB.\n\nHasilnya ada di http://localhost:8000 dan folder `data/picks`. Semuanya simulasi.",
-        "height": 200,
+        "content": "## Yang ini untuk diklik\n**Execute workflow**, lalu pilih **Jalankan sekarang**. Tanpa diklik pun berjalan sendiri pukul 09.00 WIB. Bila Docker baru menyala setelah itu, jadwal yang terlewat dijalankan sekali.\n\nHasilnya ada di http://localhost:8000 dan folder `data/picks`. Semuanya simulasi.",
+        "height": 220,
         "width": 640,
         "color": 4
       },
@@ -275,13 +301,24 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -40,
-        -120
+        -260,
+        -140
       ]
     }
   ],
   "connections": {
     "Jadwal harian 09.00": {
+      "main": [
+        [
+          {
+            "node": "Tunggu layanan siap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tunggu layanan siap": {
       "main": [
         [
           {

@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from audit_helpers import NOW, make_service
+from edge_sim.__main__ import _daily
 from edge_sim.common.schemas import NewsSignal, Sport
 from edge_sim.data_sources.history import LeagueData, make_match
 from edge_sim.decision import api as decision_api
@@ -60,8 +61,8 @@ def test_daily_flow_records_a_virtual_bet_and_writes_excel(clients, tmp_path):
     service = clients["service"]
     service.set_odds(MATCH.match_id, 2.0, 3.6, 3.9)
     trail, result = run_workflow(FLOWS / "daily_cron.json", "Jadwal harian 09.00", clients)
-    assert trail == ["Jadwal harian 09.00", "Muat data liga", "Cek skor", "Target berita", "Ada target berita?",
-                     "News Agent", "Simpan sinyal berita", "Kandidat", "Keputusan", "Buat Excel"]
+    assert trail == ["Jadwal harian 09.00", "Tunggu layanan siap", "Muat data liga", "Cek skor", "Target berita",
+                     "Ada target berita?", "News Agent", "Simpan sinyal berita", "Kandidat", "Keputusan", "Buat Excel"]
     bet, = service.account()["bets"]
     assert (bet["home"], bet["selection"], bet["status"]) == ("Real Madrid", "home", "pending")
     assert bet["stake"] == 200_000, "maksimum 2% dari bankroll"
@@ -70,8 +71,25 @@ def test_daily_flow_records_a_virtual_bet_and_writes_excel(clients, tmp_path):
 
     # Dijalankan ulang dengan tombol pada hari yang sama: laga yang sama tidak dipasang dua kali.
     manual, _ = run_workflow(FLOWS / "daily_cron.json", "Jalankan sekarang", clients)
-    assert manual[1:] == trail[1:]
+    assert manual[1:] == trail[2:], "sama, tanpa menunggu"
     assert len(service.account()["bets"]) == 1
+
+
+def test_daily_command_places_the_same_bet_without_n8n(clients, tmp_path, monkeypatch):
+    """`python -m edge_sim daily` (timer biasa) dan workflow n8n harus memberi keputusan yang sama."""
+    clients["service"].set_odds(MATCH.match_id, 2.0, 3.6, 3.9)
+    run_workflow(FLOWS / "daily_cron.json", "Jadwal harian 09.00", clients)
+
+    plain = make_service(tmp_path / "timer", monkeypatch, [NOW])
+    plain.history.save(LeagueData(league="LALIGA", matches=[*history(), MATCH]))
+    plain.history.sleep = lambda seconds: None
+    plain._harness = FakeHarness()
+    plain.set_odds(MATCH.match_id, 2.0, 3.6, 3.9)
+    assert _daily(plain, 1)["news"]["signals"] == 1
+
+    keys = ("match_id", "selection", "odds", "p_model", "edge", "stake", "status")
+    (by_n8n,), (by_timer,) = clients["service"].account()["bets"], plain.account()["bets"]
+    assert {k: by_timer[k] for k in keys} == {k: by_n8n[k] for k in keys}
 
 
 def test_daily_flow_without_odds_skips_news_and_places_nothing(clients):

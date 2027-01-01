@@ -64,6 +64,17 @@ def test_workflow_connections_and_urls_match_the_apis(path):
         assert (call["method"] == "GET") != bool(call.get("sendBody"))
 
 
+def test_daily_run_missed_while_the_pc_was_off_is_caught_up_once():
+    flow = json.loads((ROOT / "n8n" / "workflows" / "daily_cron.json").read_text(encoding="utf-8"))
+    nodes = {n["name"]: n for n in flow["nodes"]}
+    daily = nodes["Jadwal harian 09.00"]
+    assert daily["typeVersion"] >= 1.4, "versi lama membuang jadwal yang terlewat"
+    assert daily["parameters"]["misfirePolicy"] == "coalesce_owner"
+    assert "misfirePolicy" not in nodes["Setiap 30 menit"]["parameters"], "closing odds yang terlewat tidak dikejar"
+    # Saat Docker baru menyala, n8n bisa siap lebih dulu daripada layanan yang dipanggilnya.
+    assert all(nodes[name]["retryOnFail"] for name in ("Muat data liga", "Cek skor", "Keputusan"))
+
+
 def test_payloads_between_services_validate():
     """Bentuk JSON yang diteruskan n8n dari satu layanan ke layanan berikutnya."""
     kickoff = NOW + timedelta(days=1)

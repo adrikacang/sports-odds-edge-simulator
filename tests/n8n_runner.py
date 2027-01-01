@@ -55,7 +55,7 @@ def run_workflow(path: Path, trigger: str, clients: dict) -> tuple[list[str], di
             assert test["leftValue"] == "={{ $json.matches.length }}" and test["operator"]["operation"] == "gt"
             branch = 0 if len(item["matches"]) > test["rightValue"] else 1
         else:
-            assert kind in TRIGGERS | {"respondToWebhook"}, f"node belum didukung: {kind}"
+            assert kind in TRIGGERS | {"respondToWebhook", "wait"}, f"node belum didukung: {kind}"
         links = flow["connections"].get(name, {"main": [[]]})["main"][branch]
         if not links:
             return trail, item
