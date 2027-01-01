@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from ..backtest.service import describe_datasets, run_dataset_backtest
 from ..common.api import create_base_app, lazy_service, picks_download
+from ..common.schemas import ManualPick
 from ..evaluation.montecarlo import run_risk_simulation
 from ..live.service import LiveService
 
@@ -47,6 +48,17 @@ class OddsRequest(BaseModel):
 
 class MatchIds(BaseModel):
     match_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+class PlaceRequest(BaseModel):
+    match_ids: list[str] = Field(default_factory=list, max_length=100)  # ikuti keputusan model
+    manual: list[ManualPick] = Field(default_factory=list, max_length=100)  # pilihan pengguna sendiri
+
+    @model_validator(mode="after")
+    def _not_empty(self):
+        if not self.match_ids and not self.manual:
+            raise ValueError("pilih minimal satu laga")
+        return self
 
 
 class ResultRequest(BaseModel):
@@ -121,8 +133,8 @@ def create_app(service: LiveService | None = None) -> FastAPI:
         return {"ok": True, "match": get().set_odds(**body.model_dump())}
 
     @app.post("/api/bets")
-    def bets(body: MatchIds):
-        return get().place_bets(body.match_ids)
+    def bets(body: PlaceRequest):
+        return get().place_bets(body.match_ids, body.manual)
 
     @app.get("/api/account")
     def account():

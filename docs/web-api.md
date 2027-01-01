@@ -26,7 +26,7 @@ Semua endpoint berada di origin yang sama dengan halaman (`http://127.0.0.1:8000
   "news": {"enabled": true, "provider": "ollama", "model": "qwen2.5:7b", "available": false, "detail": "Ollama tidak terjangkau"},
   "models": {"soccer": ["poisson", "elo", "logistic"], "basketball": ["elo", "logistic"],
              "default": {"soccer": "poisson", "basketball": "elo"}},
-  "risk": {"min_edge": 0.04, "min_confidence": 0.6, "kelly_fraction": 0.25, "max_stake_pct": 0.10,
+  "risk": {"min_edge": 0.04, "max_edge": 0.20, "min_confidence": 0.6, "kelly_fraction": 0.25, "max_stake_pct": 0.10,
            "max_daily_exposure_pct": 0.20, "daily_stop_loss_pct": 0.05},
   "datasets": [
     {"key": "sample", "label": "Data sintetis (contoh)", "synthetic": true,
@@ -113,6 +113,8 @@ Laga mendatang untuk paper trading.
 ```
 
 - `probabilities.model` null: riwayat hasil belum dimuat atau tim tidak dikenal.
+- `evaluation.edges`: edge tiap hasil menurut model; kosong bila laga belum bisa dinilai. Edge di atas `risk.max_edge`
+  (20%) membuat model melewati laga itu; pengguna tetap bisa memilihnya lewat `manual`.
 - `odds` null: belum ada odds (isi manual). Tanpa odds, `evaluation` null.
 - `bet` terisi `{"id": 1, "selection": "home", "odds": 1.9, "stake": 1700, "status": "pending"}` bila laga sudah dipasang.
 
@@ -150,10 +152,14 @@ Respons: `{"ok": true, "match": <objek laga seperti di atas>}`.
 
 ## POST /api/bets
 
-Jalankan aturan keputusan dan catat taruhan VIRTUAL. Stake ditentukan mesin, bukan pengguna.
+Catat taruhan VIRTUAL. Minimal salah satu daftar harus terisi:
+
+- `match_ids`: ikuti keputusan model. Hasil dan stake ditentukan mesin; laga yang tidak lolos aturan dilewati.
+- `manual`: hasil dan stake pilihan pengguna. Aturan edge, confidence, dan Kelly tidak berlaku, tetapi batas modal
+  (minimum, maksimum per taruhan, batas harian, stop-loss) tetap berlaku.
 
 ```json
-{"match_ids": ["..."]}
+{"match_ids": ["..."], "manual": [{"match_id": "...", "selection": "home", "stake": 5000}]}
 ```
 
 Respons:
@@ -172,17 +178,19 @@ Respons:
   "today": {"date": "2027-01-01", "start_bankroll": 100000, "exposure": 1700, "realized_pnl": 0,
             "stop_loss_active": false},
   "summary": {"n_bets": 1, "wins": 0, "losses": 0, "pending": 1, "profit": 0, "roi": null,
-              "hit_rate": null, "clv_mean": null},
+              "hit_rate": null, "clv_mean": null,
+              "by_source": {"model": {"n_bets": 1, "...": "..."}, "manual": {"n_bets": 0, "...": "..."}}},
   "bets": [
     {"id": 1, "match_id": "...", "decided_at": "2027-01-01T09:00:00Z", "kickoff": "2027-01-02T15:00:00Z",
      "league": "EPL", "sport": "soccer", "home": "A", "away": "B", "selection": "home", "odds": 1.9,
      "closing_odds": null, "clv": null, "p_model": 0.56, "edge": 0.064, "stake": 1700,
-     "status": "pending", "score": null, "pnl": null, "alasan": "..."}
+     "status": "pending", "source": "model", "score": null, "pnl": null, "alasan": "..."}
   ]
 }
 ```
 
-`status`: `pending`, `won`, `lost`, `void`.
+`status`: `pending`, `won`, `lost`, `void`. `source`: `model` atau `manual`; `summary.by_source` memisahkan hasil
+keduanya agar pilihan manual tidak ikut menilai model.
 
 ## POST /api/check-scores
 
@@ -242,7 +250,7 @@ Respons:
 ```json
 {
   "edge_model": 0.092, "edge_true": -0.013, "eligible": true,
-  "stake_fraction": 0.02, "min_edge": 0.04,
+  "stake_fraction": 0.02, "min_edge": 0.04, "max_edge": 0.20,
   "points": [{"bet": 0, "p5": 100000, "p25": 100000, "p50": 100000, "p75": 100000, "p95": 100000}],
   "final": {"p5": 70000, "p50": 93000, "p95": 125000, "mean": 95000},
   "prob_loss": 0.68,
@@ -254,7 +262,7 @@ Respons:
 ```
 
 - `stake_fraction`: porsi bankroll per taruhan sesudah 0.25 Kelly dan batas maksimum.
-- `eligible` false: edge model di bawah minimum, sehingga tidak ada taruhan sama sekali (garis datar).
+- `eligible` false: edge model di luar rentang `min_edge` sampai `max_edge`, sehingga tidak ada taruhan sama sekali (garis datar).
 - `points`: paling banyak sekitar 101 titik untuk grafik.
 
 ## GET /api/picks.xlsx?days=2

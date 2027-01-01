@@ -18,7 +18,9 @@ Penjelasan rumus (margin, Elo, Poisson + Dixon-Coles, regresi logistik, edge, Ke
 
 Taruhan datar berarti 1 unit per pilihan, jadi angkanya tidak bergantung pada aturan modal. Brier lebih kecil lebih baik. Tidak ada bukti edge: selisih model terhadap pasar yang tampak seperti edge ternyata kesalahan model.
 
-Dengan aturan sekarang (modal Rp1.000.000, maksimum 10% per taruhan dan 20% per hari), rata-rata modal yang tersisa di akhir musim adalah Rp565.167 dan 6 dari 41 musim data nyata berakhir untung. Dengan batas awal 2% dan 6%, rata-ratanya Rp740.166. Ulangi dengan `python scripts/compare_limits.py`. Rincian, sumber data, dan keterbatasannya ada di [docs/validasi-data-asli.md](docs/validasi-data-asli.md).
+Makin besar edge-nya, makin mencurigakan: pilihan sepak bola dengan edge di atas 50% rugi 51,3%. Karena itu laga dengan edge di atas 20% sekarang dilewati (`max_edge`). Tabel di atas belum memakai batas ini; dengan batas itu ROI-nya menjadi EPL -12,0%, Championship -4,3%, La Liga -8,9%, dan NBA -4,4%. Kerugian sepak bola mengecil, tetapi tetap rugi.
+
+Dengan aturan sekarang (modal Rp1.000.000, maksimum 10% per taruhan dan 20% per hari, edge 4-20%), rata-rata modal yang tersisa di akhir musim adalah Rp788.390 dan 6 dari 41 musim data nyata berakhir untung. Tanpa batas edge, rata-ratanya Rp565.167. Ulangi dengan `python scripts/compare_limits.py`. Rincian, sumber data, dan keterbatasannya ada di [docs/validasi-data-asli.md](docs/validasi-data-asli.md).
 
 ## Mulai cepat: daftar taruhan virtual (Excel)
 
@@ -63,11 +65,11 @@ Opsi `picks`:
 | `--no-record` | Hanya usulan; taruhan virtual tidak dicatat |
 | `--open` | Buka Excel setelah dibuat |
 
-**Perhatikan:** tanpa `--no-record`, pilihan langsung dicatat sebagai taruhan virtual di ledger (status `dicatat`, lalu `menunggu hasil` setelah laga mulai). Daftar yang kosong adalah hasil yang wajar: tidak ada laga yang lolos aturan (edge minimal 4%, confidence minimal 0,6, dan batas risiko).
+**Perhatikan:** tanpa `--no-record`, pilihan langsung dicatat sebagai taruhan virtual di ledger (status `dicatat`, lalu `menunggu hasil` setelah laga mulai). Daftar yang kosong adalah hasil yang wajar: tidak ada laga yang lolos aturan (edge 4-20%, confidence minimal 0,6, dan batas risiko).
 
-**Mengganti modal atau batas taruhan** (sekarang modal Rp1.000.000, minimum Rp5.000 dan maksimum 10% modal per taruhan, 20% per hari): ubah `initial_bankroll`, `min_stake`, `max_stake_pct`, atau `max_daily_exposure_pct` di `config.yaml`, lalu jalankan ulang dashboard atau n8n. Bila modalnya berubah, pilih juga **Reset akun** di tab Cek Skor; akun lama diarsipkan, tidak dihapus.
+**Mengganti modal atau batas taruhan** (sekarang modal Rp1.000.000, minimum Rp5.000 dan maksimum 10% modal per taruhan, 20% per hari): ubah `initial_bankroll`, `min_stake`, `max_stake_pct`, `max_daily_exposure_pct`, atau `max_edge` di `config.yaml`, lalu jalankan ulang dashboard atau n8n. Bila modalnya berubah, pilih juga **Reset akun** di tab Cek Skor; akun lama diarsipkan, tidak dihapus.
 
-- Nilai sekarang juga batas keras di `src/edge_sim/common/config.py`: config bisa memperketatnya, tidak bisa melonggarkannya.
+- Nilai sekarang juga batas keras di `src/edge_sim/common/config.py`: config bisa memperketatnya, tidak bisa melonggarkannya. Kecuali `max_edge` (sekarang 20%), yang bisa diubah bebas atau dimatikan dengan `null`.
 - Stop-loss harian 5% hanya menahan taruhan baru setelah kerugiannya tercatat, jadi satu hari buruk bisa menghabiskan sekitar 20% modal.
 - Taruhan yang hitungannya di bawah minimum dilewati, bukan dinaikkan, karena itu berarti bertaruh lebih besar daripada anjuran Kelly.
 - `min_stake` harus jauh di bawah 10% modal; bila tidak, hampir semua taruhan dilewati.
@@ -180,7 +182,9 @@ Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat. Cara 
 
 1. **Muat data liga:** `python -m edge_sim refresh [--league EPL|CHAMPIONSHIP|LALIGA|ISL|NBA|UCL]` atau tombol di web. Model butuh minimal 60 laga selesai; tim yang belum dikenal tidak dinilai.
 2. **Isi odds:** otomatis (The Odds API) atau manual (lembar `Isi Odds` atau form web). Odds manual ditolak bila total peluang tersiratnya di luar 95%-130%, dan tidak bisa diisi setelah kickoff. Odds lebih tua dari 24 jam tidak dipakai.
-3. **Pasang virtual:** `python -m edge_sim picks` atau tombol "Pasang taruhan virtual". Jumlah ditentukan mesin risiko, satu taruhan per laga.
+3. **Pasang virtual**, satu taruhan per laga:
+   - **Ikut model:** `python -m edge_sim picks`, atau tombol "Pasang taruhan virtual" di web. Jumlahnya ditentukan mesin risiko.
+   - **Pilihan sendiri:** di halaman Laga Mendatang, centang hasil yang Anda mau pada tabel laga, isi jumlahnya, lalu pasang. Aturan edge dan Kelly tidak berlaku, tetapi batas modal tetap (minimum Rp5.000, 10% per taruhan, 20% per hari, stop-loss). Taruhan ini diberi label manual dan hasilnya dihitung terpisah dari model.
 4. **Closing odds** (sebelum kickoff, untuk menghitung CLV): `python -m edge_sim closing --window 90` atau "Ambil closing odds". Tanpa penyedia odds, isi manual lewat API saat web berjalan:
    ```powershell
    Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/odds -ContentType "application/json" `
@@ -191,8 +195,13 @@ Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat. Cara 
 Untuk menjalankan semuanya sekali sehari: `python -m edge_sim daily` (muat data, cek skor, berita, keputusan virtual, dan tulis Excel). Closing odds tetap dijadwalkan terpisah.
 
 ```powershell
-# Windows Task Scheduler, setiap hari pukul 09.00
-schtasks /Create /SC DAILY /ST 09:00 /TN EdgeSimDaily /TR "cmd /c cd /d \`"C:\Projek Betting Odds\`" && .venv\Scripts\python.exe -m edge_sim daily"
+# Windows Task Scheduler, setiap hari pukul 09.00. Jalankan dari folder proyek.
+# StartWhenAvailable: bila PC mati pada jam itu, tugasnya menyusul setelah PC menyala.
+$aksi = New-ScheduledTaskAction -Execute "$PWD\.venv\Scripts\python.exe" -Argument "-m edge_sim daily" -WorkingDirectory "$PWD"
+$jadwal = New-ScheduledTaskTrigger -Daily -At "09:00"
+$opsi = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName EdgeSimDaily -Action $aksi -Trigger $jadwal -Settings $opsi
+# Menghapusnya: Unregister-ScheduledTask -TaskName EdgeSimDaily
 ```
 
 ```bash
@@ -288,12 +297,22 @@ Atau pakai Ollama yang terpasang di PC dengan mengisi `DOCKER_OLLAMA_URL=http://
 
 n8n hanya untuk penjadwalan otomatis; tanpa Docker, `buat_excel` atau `python -m edge_sim daily` memakai alur yang sama. Sejak n8n 3.0, [instalasi sendiri harus berbasis Docker](https://docs.n8n.io/changelog/v30-breaking-changes).
 
+| | n8n | Task Scheduler / cron |
+|---|---|---|
+| Syarat | Docker Desktop terbuka; semua kontainer memakai sekitar 1,2 GB memori, 0,7 GB di antaranya n8n | Tidak ada |
+| Melihat proses | Tiap langkah dan riwayatnya tampak di browser | Hanya log |
+| Mengulang langkah yang gagal | Bisa otomatis per langkah | Seluruh perintah dijalankan ulang |
+| Menambah Telegram, email, atau Google Sheets | Tambah node, tanpa kode | Menulis kode |
+| Ledger | Postgres di Docker | SQLite `data/edge_sim.db` |
+
+Bila yang Anda butuhkan hanya Excel harian di satu PC, Task Scheduler sudah cukup. Pilih salah satu, karena ledger-nya terpisah.
+
 1. Jalankan `jalankan_n8n.bat`. Kedua workflow langsung terpasang dan aktif; yang sudah ada tidak ditimpa.
 2. Buka `http://localhost:5678` dan buat akun pemilik (disimpan di PC Anda).
 3. Untuk menjalankan alur harian di luar jadwal (misalnya saat data liga masih kosong), buka workflow harian lalu klik **Execute workflow** dengan pemicu `Jalankan sekarang`.
 4. Lihat hasilnya di `http://localhost:8000`. Jangan pakai `buat_excel` bersamaan, karena taruhannya tercatat di ledger yang terpisah.
 
-Jadwal hanya berjalan saat PC menyala dan Docker Desktop terbuka. Agar terbuka otomatis, centang Docker Desktop > Settings > General > "Start Docker Desktop when you sign in to your computer".
+Jadwal hanya berjalan saat PC menyala dan Docker Desktop terbuka. Bila pukul 09.00 terlewat, alurnya menyusul sekali, sekitar satu menit setelah n8n menyala ([kebijakan misfire](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.scheduletrigger) di node `Jadwal harian 09.00`), dan hanya memproses laga yang belum mulai. Agar Docker Desktop terbuka otomatis, centang Docker Desktop > Settings > General > "Start Docker Desktop when you sign in to your computer".
 
 Memasang workflow tanpa skrip:
 
@@ -307,7 +326,7 @@ Setelah berkas di `n8n/workflows` diubah, jalankan lagi ketiga perintah itu. n8n
 
 | Workflow | Kapan | Yang dilakukan |
 |---|---|---|
-| Harian | 09.00 WIB, atau kapan saja lewat `Jalankan sekarang` | Langkah 1-9 di bawah |
+| Harian | 09.00 WIB (menyusul bila terlewat), atau kapan saja lewat `Jalankan sekarang` | Langkah 1-9 di bawah |
 | Closing odds (dalam workflow harian) | Tiap 30 menit | Memanggil penyedia odds hanya bila ada taruhan pending yang mulai dalam 90 menit; tidak otomatis untuk liga tanpa penyedia |
 | Webhook untuk program lain | Saat URL-nya dipanggil | Langkah 2-8 (tanpa memuat data liga); balasannya file Excel. Tidak perlu diklik di n8n |
 
@@ -350,7 +369,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 272 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 312 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 
@@ -381,7 +400,7 @@ Jangan anggap hal berikut sudah terbukti bekerja:
 
 - Panggilan nyata ke balldontlie dan adapter Apify. Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga serta 18 dari 18 laga Liga Champions cocok dengan jadwal, dan closing odds serta skor enam laga Championship terambil. Biaya odds 1 kredit per liga.
 - LLM lewat Ollama dan API kompatibel OpenAI. Perplexity sudah diuji pada 2 Januari 2027 dengan 4 laga La Liga: 8 dari 8 tim mendapat sinyal, biaya LLM sekitar $0,0002 per tim.
-- Jadwal harian n8n pukul 09.00 WIB. Workflow manualnya sudah diuji di PC ini pada 2 Januari 2027: semua kontainer menyala, dan webhook mengembalikan Excel daftar taruhan virtual dalam 6-8 detik, sudah termasuk berita dari Perplexity. Baris berstatus `usulan` belum dicatat; jadwal harian mencatat laga yang mulai dalam 24 jam berikutnya. Seluruh langkah alur harian juga sudah dijalankan di n8n lewat `Jalankan sekarang` (14 detik, semua sukses), dan jadwal 30 menitannya sudah berjalan sendiri. Yang belum disaksikan hanya pemicu pukul 09.00 itu sendiri.
+- Jadwal harian n8n pukul 09.00 WIB. Workflow manualnya sudah diuji di PC ini pada 2 Januari 2027: semua kontainer menyala, dan webhook mengembalikan Excel daftar taruhan virtual dalam 6-8 detik, sudah termasuk berita dari Perplexity. Baris berstatus `usulan` belum dicatat; jadwal harian mencatat laga yang mulai dalam 24 jam berikutnya. Seluruh langkah alur harian juga sudah dijalankan di n8n lewat `Jalankan sekarang` (14 detik, semua sukses), dan jadwal 30 menitannya sudah berjalan sendiri. Mekanisme menyusul diuji di n8n terpisah: dinyalakan 75 detik setelah jadwalnya lewat, alurnya jalan sendiri tepat satu kali. Yang belum disaksikan hanya pemicu pukul 09.00 itu sendiri.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
-- Penjadwalan Task Scheduler/cron dan klien MCP pihak ketiga.
+- Penjadwalan Task Scheduler/cron (perintah `daily` itu sendiri sudah diuji) dan klien MCP pihak ketiga.
 - Keuntungan model pada uang sungguhan. Tidak ada bukti edge.

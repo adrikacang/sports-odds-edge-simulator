@@ -422,6 +422,13 @@ def build(out: Path, work: Path) -> None:
     doc.eq(W("edge"), "=p⋅o−1")
     doc.p(f"p = {p}, odds {o:.2f}: edge = {pct(edge(p, o))} (di atas ambang 4%). Jika odds 1.98: edge = {pct(edge(p, 1.98))}, "
           f"di bawah ambang sehingga dilewati. Perhatikan bahwa edge dihitung terhadap odds yang benar-benar dibayar, yang masih memuat margin.")
+    doc.p("Edge yang lebih besar tidak berarti pilihan yang lebih baik. Pada 6.319 pilihan sepak bola di data nyata "
+          "2005-2015, kenyataannya selalu dekat dengan pasar atau lebih buruk, bukan dengan model:", keep=True)
+    doc.table(["Edge menurut model", "Peluang model", "Peluang pasar", "Kenyataan", "ROI datar"],
+              [["4-10%", "38.3%", "33.4%", "32.7%", "-11.3%"], ["10-20%", "35.9%", "29.0%", "29.6%", "-3.8%"],
+               ["20-30%", "33.1%", "24.4%", "21.0%", "-19.7%"], ["30-50%", "28.1%", "18.3%", "17.8%", "-12.4%"],
+               ["di atas 50%", "24.9%", "12.7%", "7.5%", "-51.3%"]], [3.6, 2.8, 2.8, 2.6, 2.4],
+              "Edge terbesar biasanya muncul pada lawan favorit kuat, karena model meremehkan favoritnya.")
 
     # 8
     doc.h1("8. Kelly dan fractional Kelly")
@@ -442,17 +449,22 @@ def build(out: Path, work: Path) -> None:
     risk = CFG.risk
     engine = DecisionEngine(risk)
     bank = CFG.app.initial_bankroll
-    cands = [candidate(i, 0.62, 2.10) for i in range(1, 5)] + [candidate(5, 0.50, 2.05), candidate(6, 0.62, 2.10, 0.5)]
+    cands = [candidate(i, 0.79, 1.50) for i in range(1, 5)] + [
+        candidate(5, 0.50, 2.05), candidate(6, 0.79, 1.50, 0.5), candidate(7, 0.12, 14.0)]
     decisions = engine.decide(cands, DayState(date(2026, 1, 10), bank), bank, bank)
     doc.h1("9. Batas risiko")
     doc.table(["Aturan", "Nilai"],
-              [["Edge minimum", pct(risk.min_edge, 0)], ["Confidence minimum", f"{risk.min_confidence:.2f}"],
+              [["Edge minimum", pct(risk.min_edge, 0)],
+               ["Edge maksimum (di atasnya, seluruh laga dilewati)", pct(risk.max_edge, 0)],
+               ["Confidence minimum", f"{risk.min_confidence:.2f}"],
                ["Pengali Kelly", f"{risk.kelly_fraction:g}"], ["Maksimum per taruhan", pct(risk.max_stake_pct, 0)],
                ["Eksposur harian maksimum", pct(risk.max_daily_exposure_pct, 0)],
                ["Stop-loss harian", pct(risk.daily_stop_loss_pct, 0)],
                ["Stake minimum / pembulatan", f"{rp(risk.min_stake)} / {rp(risk.stake_rounding)}"]],
               [8.0, 5.0])
-    doc.p("Config hanya bisa memperketat batas ini, tidak bisa melonggarkannya. Confidence bukan ukuran keyakinan "
+    doc.p("Edge maksimum dipilih dari laga 2005-2010, lalu diuji pada 2010-2015: kerugiannya mengecil dari 9.1% "
+          "menjadi 5.4% per unit taruhan. Batas ini rem, bukan sumber untung.")
+    doc.p("Selain edge maksimum, config hanya bisa memperketat batas ini, tidak bisa melonggarkannya. Confidence bukan ukuran keyakinan "
           "statistik, melainkan kecukupan data:", keep=True)
     doc.eq(W("confidence"), "=", W("min"), D(["1, ", F([W("min"), D([SB("n", "h"), ", ", SB("n", "a")])], "N")]))
     doc.p(f"dengan N = {CFG.model.full_confidence_matches.soccer} (sepak bola) atau "
@@ -460,6 +472,7 @@ def build(out: Path, work: Path) -> None:
     doc.table(["Laga", "p", "Odds", "Edge", "Stake", "Keputusan"],
               [[x.home_team, pct(x.p_model, 0), f"{x.odds:.2f}", pct(x.edge, 1), rp(x.stake),
                 "pasang" if x.action == "bet" else {"exposure": "lewati: eksposur", "edge": "lewati: edge",
+                                                    "max_edge": "lewati: edge > maks",
                                                     "confidence": "lewati: confidence"}.get(x.reason_code, x.reason_code)]
                for x in decisions], [2.3, 1.6, 1.7, 2.0, 3.0, 4.4])
     loss = bank * risk.daily_stop_loss_pct
@@ -570,7 +583,7 @@ def build(out: Path, work: Path) -> None:
             ("Elo (sepak bola)", run(soccer_model="elo")), ("Logistik (semua)", run(soccer_model="logistic", basketball_model="logistic"))]
     sums = [(n, summarize(r)) for n, r in runs]
     doc.h1("14. Hasil backtest data sintetis")
-    doc.p("Data SINTETIS. Tabel ini menunjukkan cara membaca laporan, bukan bukti edge di pasar nyata.", "Peringatan.", keep=True)
+    doc.p("Data SINTETIS. Tabel ini contoh membaca laporan, bukan bukti edge di pasar nyata.", "Peringatan.", keep=True)
     doc.table(["Konfigurasi", "Taruhan", "ROI", "CLV wajar", "Max DD", "Brier"],
               [[n, s["n_bets"], pct(s["roi"]), pct(s["clv_fair_mean"]), pct(s["max_drawdown"], 1), num(s["brier_model"])]
                for n, s in sums], [5.2, 1.8, 2.2, 2.4, 2.0, 2.0],
@@ -608,7 +621,8 @@ def build(out: Path, work: Path) -> None:
                ["NBA, Elo (bawaan)", "-3.7%", "0.431", "0.409"],
                ["NBA, logistik", "-3.6%", "0.428", "0.409"]],
               [6.0, 2.4, 2.8, 2.8],
-              note="Keterbatasan: hanya odds closing, data berakhir 2022, Super League Indonesia tidak diuji.")
+              note="Tanpa batas edge 20%. Keterbatasan: hanya odds closing, data berakhir 2022, Super League Indonesia "
+                   "tidak diuji.")
     doc.p("Artinya tidak ada bukti edge. Pada laga yang dipilih model, peluang menurut model jauh di atas peluang "
           "pasar, padahal yang terjadi mendekati pasar (NBA Elo: model 52%, pasar 41%, nyata 41%). Selisih yang "
           "tampak seperti edge ternyata kesalahan model, dan menaikkan ambang edge tidak memunculkan profit. "

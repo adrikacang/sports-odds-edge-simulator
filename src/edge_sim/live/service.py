@@ -15,13 +15,14 @@ from zoneinfo import ZoneInfo
 
 from ..common.config import Settings, load_settings
 from ..common.logging import get_logger
-from ..common.schemas import Candidate, Decision, Match, NewsSignal, OddsQuote, Sport
+from ..common.schemas import Candidate, Decision, ManualPick, Match, NewsSignal, OddsQuote, Sport
 from ..common.teams import slug
 from ..data_sources.history import (
     HistoryStore, fixture_key, make_match, merge_matches, season_part, season_start_year,
 )
 from ..data_sources.http import Fetch, SourceError, http_fetch
 from ..data_sources.odds_providers import ApifyOdds, TheOddsApi
+from ..decision.engine import MANUAL as MANUAL_BET
 from ..decision.engine import DecisionEngine
 from ..export.excel import PROPOSED, read_odds_sheet, write_picks_workbook
 from ..ledger.db import SETTLED, DecisionRow, Ledger
@@ -371,9 +372,10 @@ class LiveService:
                 )[0]
                 evaluation = {k: getattr(decision, k) for k in
                               ("selection", "odds", "p_model", "edge", "stake", "action", "alasan")}
+                evaluation["edges"] = {c.selection: c.edge for c in candidates}
             else:
                 evaluation = {"selection": None, "odds": None, "p_model": None, "edge": None, "stake": 0.0,
-                              "action": "skip", "alasan": reason}
+                              "action": "skip", "alasan": reason, "edges": {}}
 
         return {
             "match_id": match.match_id, "league": match.league, "sport": match.sport.value,
@@ -383,7 +385,8 @@ class LiveService:
             "news": [s.model_dump(mode="json", exclude={"match_id"}) for s in latest],
             "odds": odds, "evaluation": evaluation,
             "bet": None if bet is None else {"id": bet.id, "selection": bet.selection, "odds": bet.odds,
-                                             "stake": bet.stake, "status": bet.status},
+                                             "stake": bet.stake, "status": bet.status,
+                                             "source": self._bet_source(bet)},
         }
 
     def upcoming_matches(self, league: str, days: float) -> list[Match]:
@@ -404,7 +407,9 @@ class LiveService:
                 "matches": matches}
 
     # ================================================================ keputusan virtual
-    def place_bets(self, match_ids: Iterable[str]) -> dict:
+    def place_bets(self, match_ids: Iterable[str] = (), manual: Iterable[ManualPick] = ()) -> dict:
+        """`match_ids` mengikuti keputusan model; `manual` memakai hasil dan jumlah pilihan pengguna."""
+        chosen = [self._place_manual(pick) for pick in manual]
         candidates: list[Candidate] = []
         skipped: list[Decision] = []
         matches = [self.get_match(match_id) for match_id in dict.fromkeys(match_ids)]
@@ -419,8 +424,38 @@ class LiveService:
                     kickoff=match.kickoff,
                 ))
         self.ledger.upsert_matches(matches)
-        decisions = self.decide(candidates, record=True) if candidates else []
-        return {"decisions": [d.model_dump(mode="json") for d in decisions + skipped], "account": self.account()}
+        decisions = chosen + (self.decide(candidates, record=True) if candidates else []) + skipped
+        return {"decisions": [d.model_dump(mode="json") for d in decisions], "account": self.account()}
+
+    def _place_manual(self, pick: ManualPick) -> Decision:
+        match = self.get_match(pick.match_id)
+
+        def refuse(reason: str, code: str) -> Decision:
+            return Decision(match_id=match.match_id, market=match.sport.market, selection=pick.selection,
+                            alasan=reason, reason_code=code, league=match.league, home_team=match.home_team,
+                            away_team=match.away_team, kickoff=match.kickoff)
+
+        with self.ledger.exclusive():
+            now = self.now()
+            context = self._context(now)
+            found = self.current_odds(match.match_id)
+            if match.finished or match.kickoff <= now:
+                return refuse("laga sudah dimulai", "started")
+            if self._existing_bet(context["bets"], match):
+                return refuse("sudah ada taruhan virtual untuk laga ini", "duplicate")
+            if found is None:
+                return refuse("belum ada odds", "data")
+            if self.stale(found[0]):
+                return refuse(f"odds sudah lebih dari {self.settings.odds.max_age_hours:g} jam; perbarui odds", "data")
+            odds = found[0].prices(match.sport).get(pick.selection)
+            if odds is None:
+                return refuse("hasil ini tidak tersedia untuk laga tersebut", "data")
+            model = next((c for c in self.candidates_for(match)[0] or () if c.selection == pick.selection), None)
+            decision = self.engine.manual(match, pick.selection, odds, float(round(pick.stake)), context["state"],
+                                          context["equity"], context["available"], model)
+            self.ledger.upsert_matches([match])
+            self.ledger.add_rows([self.ledger.decision_row(context["account"].id, decision, match.sport, now)])
+        return decision
 
     def _with_server_kickoff(self, candidates: list[Candidate]) -> list[Candidate]:
         """Jadwal yang diketahui server lebih dipercaya daripada kickoff kiriman klien."""
@@ -622,11 +657,7 @@ class LiveService:
         open_exposure = self.ledger.open_exposure(row.id)
         state = self.ledger.day_state(row.id, now, self.settings.app.timezone)
         bets = self.ledger.decisions(row.id, action="bet")
-        done = [b for b in bets if b.status in SETTLED]
-        wins = sum(b.status == "won" for b in done)
-        staked = sum(b.stake for b in done)
-        profit = sum(b.pnl or 0.0 for b in done)
-        clvs = [b.odds / b.closing_odds - 1 for b in bets if b.closing_odds and b.status != "void"]
+        sources = {name: [b for b in bets if self._bet_source(b) == name] for name in ("model", MANUAL_BET)}
         return {
             "initial_bankroll": row.initial_bankroll,
             "bankroll": equity,
@@ -635,16 +666,30 @@ class LiveService:
             "today": {"date": state.day.isoformat(), "start_bankroll": state.start_bankroll,
                       "exposure": state.exposure, "realized_pnl": state.realized_pnl,
                       "stop_loss_active": state.stop_loss_active(self.settings.risk)},
-            "summary": {"n_bets": len(bets), "wins": wins, "losses": len(done) - wins,
-                        "pending": sum(b.status == "pending" for b in bets), "profit": profit,
-                        "roi": profit / staked if staked else None,
-                        "hit_rate": wins / len(done) if done else None,
-                        "clv_mean": sum(clvs) / len(clvs) if clvs else None},
+            "summary": {**self._summary(bets),
+                        "by_source": {name: self._summary(group) for name, group in sources.items()}},
             "bets": [self._bet_view(b) for b in reversed(bets)],
         }
 
     @staticmethod
-    def _bet_view(b: DecisionRow) -> dict:
+    def _bet_source(b: DecisionRow) -> str:
+        return MANUAL_BET if b.reason_code == MANUAL_BET else "model"
+
+    @staticmethod
+    def _summary(bets: list[DecisionRow]) -> dict:
+        done = [b for b in bets if b.status in SETTLED]
+        wins = sum(b.status == "won" for b in done)
+        staked = sum(b.stake for b in done)
+        profit = sum(b.pnl or 0.0 for b in done)
+        clvs = [b.odds / b.closing_odds - 1 for b in bets if b.closing_odds and b.status != "void"]
+        return {"n_bets": len(bets), "wins": wins, "losses": len(done) - wins,
+                "pending": sum(b.status == "pending" for b in bets), "profit": profit,
+                "roi": profit / staked if staked else None,
+                "hit_rate": wins / len(done) if done else None,
+                "clv_mean": sum(clvs) / len(clvs) if clvs else None}
+
+    @classmethod
+    def _bet_view(cls, b: DecisionRow) -> dict:
         return {
             "id": b.id, "match_id": b.match_id, "decided_at": _iso(b.decided_at), "kickoff": _iso(b.kickoff),
             "league": b.league, "sport": b.sport, "home": b.home_team, "away": b.away_team,
@@ -652,7 +697,7 @@ class LiveService:
             "clv": b.odds / b.closing_odds - 1 if b.closing_odds else None,
             "p_model": b.p_model, "edge": b.edge, "stake": b.stake, "status": b.status,
             "score": None if b.home_score is None else f"{b.home_score}-{b.away_score}",
-            "pnl": b.pnl, "alasan": b.reason,
+            "pnl": b.pnl, "alasan": b.reason, "source": cls._bet_source(b),
         }
 
     def reset_account(self, initial_bankroll: float) -> dict:
@@ -831,8 +876,8 @@ class LiveService:
             return "belum ada odds"
         prices = found[0].prices(match.sport)
         if not could_clear_edge(prediction.probs, prices, self.settings.news_adjustment.max_shift,
-                                self.settings.risk.min_edge):
-            return "edge tidak mungkin tercapai walau berita sangat kuat"
+                                self.settings.risk.min_edge, self.settings.risk.max_edge):
+            return "berita tidak bisa mengubah keputusan: edge tetap di luar rentang"
         return None
 
     def news_targets(self, league: str | None = None, days: float = 1) -> dict:
@@ -933,7 +978,7 @@ class LiveService:
             "models": {"soccer": AVAILABLE[Sport.SOCCER], "basketball": AVAILABLE[Sport.BASKETBALL],
                        "default": {"soccer": self.settings.model.soccer,
                                    "basketball": self.settings.model.basketball}},
-            "risk": {k: getattr(risk, k) for k in ("min_edge", "min_confidence", "kelly_fraction",
+            "risk": {k: getattr(risk, k) for k in ("min_edge", "max_edge", "min_confidence", "kelly_fraction",
                                                    "max_stake_pct", "max_daily_exposure_pct",
-                                                   "daily_stop_loss_pct")},
+                                                   "daily_stop_loss_pct", "min_stake", "stake_rounding")},
         }

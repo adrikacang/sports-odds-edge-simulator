@@ -68,6 +68,7 @@ export default function Summary({ status, account, accountError, loadAccount, ap
   const pending = ((account && account.bets) || []).filter((b) => b.status === 'pending')
     .sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff));
   const curve = account ? settledCurve(account) : [];
+  const sources = sum.by_source || {};
 
   return (
     <>
@@ -117,7 +118,7 @@ export default function Summary({ status, account, accountError, loadAccount, ap
                 {pending.map((b) => (
                   <li key={b.id}>
                     <div>
-                      <strong>Pilih: {pickName(b)}</strong>
+                      <strong>Pilih: {pickName(b)}</strong>{b.source === 'manual' && <small className="tag">manual</small>}
                       <div className="muted">{b.home} vs {b.away} · {b.league} · {dateTime(b.kickoff)}</div>
                     </div>
                     <div className="amount">
@@ -130,6 +131,22 @@ export default function Summary({ status, account, accountError, loadAccount, ap
             ) : <Empty>Tidak ada taruhan menunggu. Buat dari halaman <a href="#laga">Laga Mendatang</a>.</Empty>}
             <ScoreActions applyAccount={applyAccount} loadAccount={loadAccount} />
           </div>
+
+          {sources.manual && sources.manual.n_bets > 0 && (
+            <div className="card">
+              <h3>Model dan pilihan manual</h3>
+              <p className="muted">Dipisah supaya taruhan pilihan Anda sendiri tidak mengubah penilaian terhadap model.</p>
+              <Table caption="Kinerja model dan pilihan manual" rows={[['Model', sources.model], ['Manual', sources.manual]]} rowKey={([name]) => name} columns={[
+                { label: 'Asal', get: ([name]) => name },
+                { label: 'Taruhan', num: true, get: ([, s]) => count(s.n_bets) },
+                { label: 'Menunggu', num: true, get: ([, s]) => count(s.pending) },
+                { label: 'Menang / kalah', num: true, get: ([, s]) => `${count(s.wins)} / ${count(s.losses)}` },
+                { label: 'Laba/rugi', num: true, get: ([, s]) => signedMoney(s.profit), tone: ([, s]) => tone(s.profit) },
+                { label: 'ROI', num: true, get: ([, s]) => signedPct(s.roi), tone: ([, s]) => tone(s.roi) },
+                { label: 'CLV', num: true, get: ([, s]) => signedPct(s.clv_mean), tone: ([, s]) => tone(s.clv_mean) },
+              ]} />
+            </div>
+          )}
         </>
       )}
       <DataStatus status={status} />

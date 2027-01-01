@@ -7,15 +7,21 @@ from typing import Collection
 
 from ..common.config import RiskCfg
 from ..common.logging import get_logger
-from ..common.schemas import Candidate, Decision
+from ..common.schemas import Candidate, Decision, Match
 from .kelly import kelly_fraction, stake_fraction
-from .risk import DayState, size_stake
+from .risk import DayState, size_stake, sizing_base
 
 log = get_logger("decision")
+
+MANUAL = "manual"  # reason_code taruhan pilihan pengguna
 
 
 def _pct(value: float, digits: int = 1) -> str:
     return f"{value * 100:.{digits}f}%"
+
+
+def _amount(value: float) -> str:
+    return f"{value:,.0f}".replace(",", ".")
 
 
 class DecisionEngine:
@@ -61,6 +67,40 @@ class DecisionEngine:
             and (self.risk.max_odds is None or c.odds <= self.risk.max_odds)
         )
 
+    def manual(self, match: Match, selection: str, odds: float, stake: float, day: DayState, equity: float,
+               available: float, model: Candidate | None = None) -> Decision:
+        """Taruhan pilihan pengguna: aturan edge, confidence, dan Kelly dilewati; batas modal tetap berlaku."""
+        risk = self.risk
+        most, room = risk.max_stake_pct * sizing_base(day, equity), day.remaining_exposure(risk)
+        if day.stop_loss_active(risk):
+            code, reason = "stop_loss", f"stop-loss harian {_pct(risk.daily_stop_loss_pct, 0)} aktif"
+        elif stake < risk.min_stake - 1e-9:
+            code, reason = "stake", f"jumlah {_amount(stake)} di bawah minimum {_amount(risk.min_stake)} per taruhan"
+        elif stake > most + 1e-9:
+            code, reason = "max_stake", (f"jumlah {_amount(stake)} di atas maksimum {_pct(risk.max_stake_pct, 0)} modal "
+                                         f"per taruhan ({_amount(most)})")
+        elif stake > room + 1e-9:
+            code, reason = "exposure", (f"jumlah {_amount(stake)} melebihi sisa batas harian "
+                                        f"{_pct(risk.max_daily_exposure_pct, 0)} ({_amount(room)})")
+        elif stake > available + 1e-9:
+            code, reason = "cash", "bankroll tersedia tidak cukup"
+        else:
+            code, reason = MANUAL, "dipasang manual; " + (
+                f"edge menurut model {model.edge * 100:+.1f}%" if model else "model belum bisa menilai laga ini")
+        accepted = code == MANUAL
+        details = {} if model is None else {
+            k: getattr(model, k) for k in ("p_model", "p_model_base", "p_market", "edge", "confidence", "news_shift",
+                                           "model")}
+        decision = Decision(
+            match_id=match.match_id, market=match.sport.market, selection=selection, odds=odds, league=match.league,
+            home_team=match.home_team, away_team=match.away_team, kickoff=match.kickoff,
+            stake=stake if accepted else 0.0, action="bet" if accepted else "skip", reason_code=code, alasan=reason,
+            **details,
+        )
+        log.info("taruhan manual", extra={"match_id": match.match_id, "action": decision.action, "reason_code": code,
+                                          "stake": decision.stake, "edge": decision.edge})
+        return decision
+
     def _decide_match(
         self,
         options: list[Candidate],
@@ -71,6 +111,11 @@ class DecisionEngine:
     ) -> Decision:
         eligible = [c for c in options if self._eligible(c)]
         best = max(eligible or options, key=lambda c: c.edge)
+        # Satu hasil yang terlalu bagus berarti model meleset di laga ini, jadi hasil lainnya pun tidak dipakai.
+        top = max(options, key=lambda c: c.edge)
+        suspicious = self.risk.max_edge is not None and top.edge > self.risk.max_edge + 1e-12
+        if suspicious:
+            best = top
 
         def result(action: str, code: str, reason: str, stake: float = 0.0) -> Decision:
             return Decision(
@@ -97,6 +142,10 @@ class DecisionEngine:
 
         if best.match_id in already_bet:
             return result("skip", "duplicate", "sudah ada taruhan virtual untuk laga ini")
+        if suspicious:
+            market = "" if best.p_market is None else f", pasar {_pct(best.p_market)}"
+            return result("skip", "max_edge", f"edge {_pct(best.edge)} di atas batas {_pct(self.risk.max_edge, 0)}, biasanya "
+                                              f"tanda model keliru (peluang menurut model {_pct(best.p_model)}{market})")
         if not eligible:
             if best.edge < self.risk.min_edge:
                 return result("skip", "edge", f"edge {_pct(best.edge)} di bawah minimum {_pct(self.risk.min_edge)}")
@@ -121,8 +170,9 @@ class DecisionEngine:
         if code == "cash":
             return result("skip", code, "bankroll tersedia tidak cukup")
         if code != "ok":
-            minimum = f"{self.risk.min_stake:,.0f}".replace(",", ".")
-            return result("skip", "stake", f"jumlah hitungan di bawah minimum {minimum} per taruhan")
+            share = stake_fraction(best.p_model, best.odds, self.risk.kelly_fraction, self.risk.max_stake_pct)
+            return result("skip", "stake", f"jumlah hitungan {_amount(share * sizing_base(day, equity))} di bawah "
+                                           f"minimum {_amount(self.risk.min_stake)} per taruhan")
 
         full = kelly_fraction(best.p_model, best.odds)
         used = stake_fraction(best.p_model, best.odds, self.risk.kelly_fraction, self.risk.max_stake_pct)

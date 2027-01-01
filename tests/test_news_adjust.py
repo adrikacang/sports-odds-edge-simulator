@@ -60,3 +60,11 @@ def test_token_prefilter():
     prices = {"home": 1.80, "draw": 3.4, "away": 4.5}
     assert could_clear_edge({"home": 0.56, "draw": 0.24, "away": 0.20}, prices, 0.03, 0.04)
     assert not could_clear_edge({"home": 0.50, "draw": 0.28, "away": 0.18}, prices, 0.03, 0.04)
+
+
+def test_news_is_skipped_when_the_edge_stays_above_the_maximum():
+    prices = {"home": 2.0, "draw": 3.6, "away": 3.9}
+    slightly_high, far_too_high = ({"home": p, "draw": 0.2, "away": 0.8 - p} for p in (0.61, 0.65))
+    assert could_clear_edge(slightly_high, prices, 0.03, 0.04, 0.20), "berita buruk masih bisa menurunkannya"
+    assert not could_clear_edge(far_too_high, prices, 0.03, 0.04, 0.20)
+    assert could_clear_edge(far_too_high, prices, 0.03, 0.04)

@@ -75,7 +75,7 @@ export default function App() {
 
   useEffect(() => { loadStatus(); }, [loadStatus]);
   useEffect(() => {
-    if (tab === 'ringkasan' || tab === 'skor') loadAccount();
+    if (tab === 'ringkasan' || tab === 'skor' || tab === 'laga') loadAccount();
   }, [tab, loadAccount]);
   useEffect(() => {
     const onHash = () => {
@@ -95,7 +95,7 @@ export default function App() {
   return (
     <>
       <button type="button" className="skip" onClick={() => main.current.focus()}>Lompat ke konten</button>
-      <p className="mode-banner"><strong>MODE SIMULASI:</strong> modal virtual, tidak ada taruhan yang dipasang ke bandar mana pun. Pada uji data nyata model bawaan rugi di semua kompetisi yang diuji (ROI taruhan datar): EPL −16,0%, Championship −7,3%, La Liga −15,3%, NBA −3,7%, Liga Champions −13,6%.</p>
+      <p className="mode-banner"><strong>MODE SIMULASI:</strong> modal virtual, tidak ada taruhan yang dipasang ke bandar mana pun. Pada uji data nyata model bawaan rugi di semua kompetisi yang diuji (ROI taruhan datar, sebelum batas edge 20% dipasang): EPL −16,0%, Championship −7,3%, La Liga −15,3%, NBA −3,7%, Liga Champions −13,6%.</p>
       <header className="appbar">
         <div className="appbar-inner">
           <div className="brand">

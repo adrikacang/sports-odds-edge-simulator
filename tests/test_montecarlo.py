@@ -44,6 +44,14 @@ def test_no_bets_below_min_edge():
     assert result["final"]["p50"] == BANK
 
 
+def test_no_bets_above_max_edge():
+    capped = RISK.model_copy(update={"max_edge": 0.20})
+    common = dict(initial_bankroll=BANK, odds=2.0, p_true=0.6, n_bets=50, paths=100)
+    assert run_risk_simulation(capped, p_model=0.59, **common)["eligible"]
+    result = run_risk_simulation(capped, p_model=0.65, **common)
+    assert not result["eligible"] and result["bets_placed_mean"] == 0
+
+
 def test_overconfident_model_loses_and_true_edge_wins():
     common = dict(initial_bankroll=BANK, odds=2.1, p_model=0.55, n_bets=1000, paths=500, seed=5)
     bad = run_risk_simulation(RISK, p_true=0.45, **common)

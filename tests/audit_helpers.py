@@ -27,6 +27,7 @@ def make_settings(tmp_path, monkeypatch):
     settings.app.initial_bankroll = 10_000_000
     settings.risk.min_stake, settings.risk.max_stake_pct = 10_000, 0.02
     settings.risk.max_daily_exposure_pct = 0.06
+    settings.risk.max_edge = None
     return settings
 
 

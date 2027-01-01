@@ -145,6 +145,14 @@ class Candidate(BaseModel):
         return self.p_model * self.odds - 1.0
 
 
+class ManualPick(BaseModel):
+    """Taruhan virtual pilihan pengguna: hasil dan jumlahnya tidak harus mengikuti saran model."""
+
+    match_id: str
+    selection: Selection
+    stake: float = Field(gt=0, allow_inf_nan=False)
+
+
 class Decision(BaseModel):
     match_id: str
     market: str

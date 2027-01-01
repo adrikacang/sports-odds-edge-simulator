@@ -29,7 +29,7 @@ def simulate_paths(
     stop_days = np.zeros(paths)
     placed = np.zeros(paths)
     fraction = stake_fraction(p_model, odds, risk.kelly_fraction, risk.max_stake_pct)
-    eligible = p_model * odds - 1.0 >= risk.min_edge - 1e-12 and fraction > 0
+    eligible = risk.edge_ok(p_model * odds - 1.0) and fraction > 0
     current = np.full(paths, float(initial_bankroll))
     for i in range(n_bets):
         if i % bets_per_day == 0:  # hari baru
@@ -85,10 +85,11 @@ def run_risk_simulation(
     return {
         "edge_model": edge_model,
         "edge_true": p_true * odds - 1.0,
-        "eligible": bool(edge_model >= risk.min_edge - 1e-12),
+        "eligible": risk.edge_ok(edge_model),
         "stake_fraction": stake_fraction(p_model, odds, risk.kelly_fraction, risk.max_stake_pct)
-        if edge_model >= risk.min_edge - 1e-12 else 0.0,
+        if risk.edge_ok(edge_model) else 0.0,
         "min_edge": risk.min_edge,
+        "max_edge": risk.max_edge,
         "points": [
             {"bet": int(b), **{f"p{q}": round(float(quantiles[j, k]), 2) for j, q in enumerate((5, 25, 50, 75, 95))}}
             for k, b in enumerate(picks)

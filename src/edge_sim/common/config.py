@@ -136,6 +136,7 @@ class NewsAdjustCfg(_Strict):
 class RiskCfg(_Strict):
     # Batas pengguna dipasang sebagai batas keras: hanya bisa diperketat lewat config.
     min_edge: float = Field(0.04, ge=0.04, lt=1)
+    max_edge: float | None = Field(None, gt=0)  # di atas ini biasanya model yang keliru, bukan pasar
     min_confidence: float = Field(0.6, ge=0.6, le=1)
     kelly_fraction: float = Field(0.25, gt=0, le=0.25)
     max_stake_pct: float = Field(0.10, gt=0, le=0.10)
@@ -144,6 +145,15 @@ class RiskCfg(_Strict):
     min_stake: float = Field(5_000, ge=0)
     stake_rounding: float = Field(100, gt=0)
     max_odds: float | None = Field(None, gt=1)
+
+    @model_validator(mode="after")
+    def _edge_range(self):
+        if self.max_edge is not None and self.max_edge <= self.min_edge:
+            raise ValueError("risk.max_edge harus lebih besar dari risk.min_edge")
+        return self
+
+    def edge_ok(self, edge: float) -> bool:
+        return edge >= self.min_edge - 1e-12 and (self.max_edge is None or edge <= self.max_edge + 1e-12)
 
 
 class DurationCfg(_Strict):

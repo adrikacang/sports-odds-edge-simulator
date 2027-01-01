@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SEL, STATUS, api, count, dateTime, dec1, isNum, loadingDataText, money, odd, pct, signedPct, waitForLeagueData } from '../lib.js';
-import { Empty, ErrorBox, List, Loading, Notice, Table, TaskStatus, useTask } from '../ui.jsx';
+import { Empty, ErrorBox, List, Loading, Notice, TaskStatus, useTask } from '../ui.jsx';
+
+/* Evaluasi model bila laga ini layak dipasang menurut aturan, selain itu null. */
+const suggestion = (match) => (match.evaluation && match.evaluation.action === 'bet' ? match.evaluation : null);
+
+/* Jumlah dan asal satu pilihan. Selama jumlahnya tidak diubah, saran model dipakai apa adanya. */
+function readPick(match, pick, risk) {
+  const idea = suggestion(match);
+  const same = !!idea && idea.selection === pick.selection;
+  const stake = pick.stake ?? String(same ? idea.stake : risk.min_stake || '');
+  return { stake, followsModel: same && Number(stake) === idea.stake };
+}
 
 function Source({ source, index }) {
   let url = null;
@@ -32,7 +43,7 @@ function News({ match }) {
   );
 }
 
-function MatchCard({ match, draft, onDraft, onSaved, selected, onSelect }) {
+function MatchCard({ match, draft, onDraft, onSaved, pick, onPick, risk }) {
   const task = useTask();
   const [invalid, setInvalid] = useState([]);
   const keys = match.sport === 'soccer' ? ['home', 'draw', 'away'] : ['home', 'away'];
@@ -41,6 +52,10 @@ function MatchCard({ match, draft, onDraft, onSaved, selected, onSelect }) {
   const title = `${match.home} vs ${match.away}`;
   const value = (key) => draft[key] ?? (match.odds && isNum(match.odds[key]) ? String(match.odds[key]) : '');
   const ev = match.evaluation;
+  const idea = suggestion(match);
+  const edges = (ev && ev.edges) || {};
+  const edited = !match.odds || keys.some((key) => draft[key] !== undefined && Number(draft[key]) !== match.odds[key]);
+  const chosen = pick && match.odds ? readPick(match, pick, risk) : null;
 
   const save = (event) => {
     event.preventDefault();
@@ -65,30 +80,37 @@ function MatchCard({ match, draft, onDraft, onSaved, selected, onSelect }) {
           <h3>{title}</h3>
           <div className="muted">{dateTime(match.kickoff)} · keyakinan {pct(match.confidence)}</div>
         </div>
-        {match.bet ? (
+        {match.bet && (
           <span className="badge">
-            Sudah dipasang: {names[match.bet.selection] || match.bet.selection} @ {odd(match.bet.odds)}, {money(match.bet.stake)} ({STATUS[match.bet.status] || match.bet.status})
+            Sudah dipasang{match.bet.source === 'manual' ? ' manual' : ''}: {names[match.bet.selection] || match.bet.selection} @ {odd(match.bet.odds)}, {money(match.bet.stake)} ({STATUS[match.bet.status] || match.bet.status})
           </span>
-        ) : (
-          <label className="check">
-            <input type="checkbox" checked={selected} disabled={!match.odds} aria-label={`Pilih ${title}`}
-              onChange={(e) => onSelect(match.match_id, e.target.checked)} />
-            Pilih
-          </label>
         )}
       </div>
       {!probs.model && <p className="muted">Peluang model belum ada: riwayat belum dimuat atau tim tidak dikenal.</p>}
       <form noValidate onSubmit={save}>
         <table>
           <thead>
-            <tr><th scope="col">Hasil</th><th scope="col" className="num">Model</th><th scope="col" className="num">Pasar</th><th scope="col">Odds</th></tr>
+            <tr>
+              <th scope="col">{match.bet ? 'Hasil' : 'Pilih hasil'}</th>
+              <th scope="col" className="num">Model</th><th scope="col" className="num">Pasar</th><th scope="col" className="num">Edge</th><th scope="col">Odds</th>
+            </tr>
           </thead>
           <tbody>
             {keys.map((key) => (
-              <tr key={key}>
-                <th scope="row">{names[key]}</th>
+              <tr key={key} className={chosen && pick.selection === key ? 'picked' : undefined}>
+                <th scope="row">
+                  {match.bet ? names[key] : (
+                    <label className="check">
+                      <input type="checkbox" checked={!!chosen && pick.selection === key} disabled={edited}
+                        aria-label={`Pilih ${key === 'draw' ? 'seri' : names[key]} di ${title}`}
+                        onChange={(e) => onPick(match.match_id, e.target.checked ? { selection: key } : null)} />
+                      <span>{names[key]}{idea && idea.selection === key && <small className="tag">saran model</small>}</span>
+                    </label>
+                  )}
+                </th>
                 <td className="num">{pct(probs.model && probs.model[key])}</td>
                 <td className="num">{pct(probs.market && probs.market[key])}</td>
+                <td className="num">{signedPct(edges[key])}</td>
                 <td>
                   <input type="number" step="0.01" min="1.01" inputMode="decimal" value={value(key)}
                     aria-invalid={invalid.includes(key)} aria-label={`Odds desimal ${SEL[key]} untuk ${title}`}
@@ -99,35 +121,69 @@ function MatchCard({ match, draft, onDraft, onSaved, selected, onSelect }) {
           </tbody>
         </table>
         <div className="actions">
-          <button type="submit" disabled={task.busy}>Simpan odds</button>
+          <button type="submit" disabled={task.busy || !edited}>Simpan odds</button>
           <span className="muted">
-            {match.odds
-              ? `Odds ${match.odds.source === 'manual' ? 'manual' : match.odds.source || ''} · ${dateTime(match.odds.captured_at)}`
-              : 'Belum ada odds. Isi odds desimal (lebih besar dari 1).'}
+            {!match.odds ? 'Belum ada odds. Isi odds desimal (lebih besar dari 1), lalu simpan.'
+              : edited ? 'Odds diubah. Simpan dulu sebelum memilih hasil.'
+                : `Odds ${match.odds.source === 'manual' ? 'manual' : match.odds.source || ''} · ${dateTime(match.odds.captured_at)}. Tidak perlu disimpan bila tidak diubah.`}
           </span>
         </div>
       </form>
       <TaskStatus task={task} />
-      {ev ? (
-        <Notice level={ev.action === 'bet' ? 'good' : 'warning'}>
-          <p><strong>{ev.action === 'bet' ? 'Layak dipasang (virtual)' : 'Lewati'}</strong> · {names[ev.selection] || ev.selection || '–'} @ {odd(ev.odds)} · edge {signedPct(ev.edge)} · stake {money(ev.stake)}</p>
-          <p>Alasan: {ev.alasan || '–'}</p>
+      {chosen && (
+        <div className="pickline">
+          <label>Jumlah virtual (Rp)
+            <input type="number" min={risk.min_stake} step={risk.stake_rounding} inputMode="numeric" value={chosen.stake}
+              onChange={(e) => onPick(match.match_id, { ...pick, stake: e.target.value })} />
+          </label>
+          <p>
+            <strong>{names[pick.selection]} @ {odd(match.odds[pick.selection])}</strong>, untung {money(Number(chosen.stake) * (match.odds[pick.selection] - 1))} bila benar.{' '}
+            <span className="muted">{chosen.followsModel ? 'Sesuai saran model.'
+              : `Pilihan manual${isNum(edges[pick.selection]) ? `, edge menurut model ${signedPct(edges[pick.selection])}` : ''}.`}</span>
+          </p>
+        </div>
+      )}
+      {!match.bet && (ev ? (
+        <Notice level={idea ? 'good' : 'warning'}>
+          <p><strong>{idea ? 'Saran model: pasang' : 'Saran model: lewati'}</strong> · {names[ev.selection] || ev.selection || '–'} @ {odd(ev.odds)} · edge {signedPct(ev.edge)}{idea ? ` · ${money(ev.stake)}` : ''}</p>
+          <p>Alasan: {ev.alasan || '–'}{idea ? '' : '. Anda tetap bisa memasangnya dengan mencentang hasil di tabel.'}</p>
         </Notice>
-      ) : <p className="muted">Evaluasi muncul setelah odds tersedia.</p>}
+      ) : <p className="muted">Evaluasi muncul setelah odds tersedia.</p>)}
       <News match={match} />
     </article>
   );
 }
 
-export default function Matches({ status, setStatus, applyAccount, active, resetVersion }) {
+/* Hasil pemasangan, tampil di bilah bawah tempat tombolnya diklik. */
+function PlaceResult({ decisions }) {
+  const placed = decisions.filter((d) => d.action === 'bet');
+  const refused = decisions.filter((d) => d.action !== 'bet');
+  return (
+    <>
+      {placed.length > 0 && (
+        <p><strong className="pos">{placed.length} taruhan virtual dicatat</strong>, total {money(placed.reduce((sum, d) => sum + d.stake, 0))}. <a href="#ringkasan">Lihat di Ringkasan</a></p>
+      )}
+      {refused.length > 0 && (
+        <>
+          <p><strong className="neg">{refused.length} tidak dicatat:</strong></p>
+          <List items={refused.map((d) => `${d.home_team} vs ${d.away_team}: ${d.alasan}`)} />
+        </>
+      )}
+    </>
+  );
+}
+
+export default function Matches({ status, setStatus, account, applyAccount, active, resetVersion }) {
   const leagues = status.leagues || [];
+  const risk = status.risk || {};
   const [league, setLeague] = useState(leagues[0] ? leagues[0].key : '');
   const [list, setList] = useState({ league: '', data: null, error: null, loading: false });
-  const [selected, setSelected] = useState(() => new Set());
+  const [picks, setPicks] = useState({});
   const [drafts, setDrafts] = useState({});
   const [message, setMessage] = useState(null);
   const [decisions, setDecisions] = useState(null);
   const task = useTask();
+  const placing = useTask();
   const seq = useRef(0);
   const current = useRef(league);
   current.current = league;
@@ -142,7 +198,7 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
       if (ticket !== seq.current) return;
       setList({ league: key, data, error: null, loading: false });
       const usable = new Set((data.matches || []).filter((m) => !m.bet && m.odds).map((m) => m.match_id));
-      setSelected((old) => new Set([...old].filter((id) => usable.has(id))));
+      setPicks((old) => Object.fromEntries(Object.entries(old).filter(([id]) => usable.has(id))));
     } catch (error) {
       if (ticket === seq.current) setList({ league: key, data: null, error, loading: false });
     }
@@ -157,13 +213,35 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
   const info = leagues.find((l) => l.key === league);
   const history = (info && info.history) || {};
   const news = status.news || {};
+  const busy = task.busy || placing.busy;
+  const chosen = matches.filter((m) => picks[m.match_id] && m.odds && !m.bet)
+    .map((match) => ({ match, ...picks[match.match_id], ...readPick(match, picks[match.match_id], risk) }));
+  const ideas = matches.filter((m) => !m.bet && suggestion(m));
+  const today = account && account.today;
+  const room = today ? Math.max(0, today.start_bankroll * risk.max_daily_exposure_pct - today.exposure) : null;
 
   const changeLeague = (key) => {
     setLeague(key);
-    setSelected(new Set());
+    setPicks({});
     setMessage(null);
     setDecisions(null);
     task.clear();
+    placing.clear();
+  };
+
+  const pickOne = (id, pick) => {
+    setDecisions(null);
+    placing.clear();
+    setPicks((old) => {
+      const { [id]: _, ...rest } = old;
+      return pick ? { ...rest, [id]: pick } : rest;
+    });
+  };
+
+  const pickIdeas = () => {
+    setDecisions(null);
+    placing.clear();
+    setPicks((old) => ({ ...Object.fromEntries(ideas.map((m) => [m.match_id, { selection: suggestion(m).selection }])), ...old }));
   };
 
   const loadData = () => task.run(loadingDataText(league), async () => {
@@ -178,7 +256,7 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
   });
 
   const searchNews = () => {
-    const ids = selected.size ? [...selected] : matches.map((m) => m.match_id);
+    const ids = (chosen.length ? chosen.map((c) => c.match) : matches).map((m) => m.match_id);
     task.run(`Mencari berita untuk ${ids.length} laga…`, async () => {
       setMessage(null);
       const res = await api('/api/news/refresh', { match_ids: ids });
@@ -195,15 +273,21 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
     });
   };
 
-  const place = () => task.run('Menjalankan aturan keputusan…', async () => {
-    setMessage(null);
+  const place = () => {
+    const empty = chosen.find((c) => !(Number(c.stake) > 0));
     setDecisions(null);
-    const res = await api('/api/bets', { match_ids: [...selected] });
-    setSelected(new Set());
-    setDecisions(res.decisions || []);
-    applyAccount(res.account);
-    await load();
-  });
+    if (empty) { placing.fail(`Isi jumlah untuk ${empty.match.home} vs ${empty.match.away}.`); return; }
+    placing.run('Mencatat taruhan virtual…', async () => {
+      const res = await api('/api/bets', {
+        match_ids: chosen.filter((c) => c.followsModel).map((c) => c.match.match_id),
+        manual: chosen.filter((c) => !c.followsModel)
+          .map((c) => ({ match_id: c.match.match_id, selection: c.selection, stake: Number(c.stake) })),
+      });
+      setDecisions(res.decisions || []);
+      applyAccount(res.account);
+      await load();  // pilihan yang tercatat ikut hilang; yang ditolak tetap bisa diperbaiki
+    });
+  };
 
   return (
     <>
@@ -212,13 +296,13 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
         <div className="card">
           <div className="toolbar">
             <label>Liga
-              <select value={league} onChange={(e) => changeLeague(e.target.value)} disabled={task.busy}>
+              <select value={league} onChange={(e) => changeLeague(e.target.value)} disabled={busy}>
                 {leagues.map((l) => <option key={l.key} value={l.key}>{l.name} ({l.key})</option>)}
               </select>
             </label>
-            <button type="button" onClick={loadData} disabled={task.busy}>Muat data liga</button>
-            <button type="button" onClick={searchNews} disabled={task.busy || !matches.length || news.enabled === false}>Cari berita</button>
-            <button type="button" onClick={() => { setMessage(null); task.clear(); load(); }} disabled={task.busy}>Segarkan daftar</button>
+            <button type="button" onClick={loadData} disabled={busy}>Muat data liga</button>
+            <button type="button" onClick={searchNews} disabled={busy || !matches.length || news.enabled === false}>Cari berita</button>
+            <button type="button" onClick={() => { setMessage(null); task.clear(); load(); }} disabled={busy}>Segarkan daftar</button>
           </div>
           <p className="muted">
             Riwayat: {count(history.matches)} laga{history.updated_at ? `, diperbarui ${dateTime(history.updated_at)}` : ''}. {history.note}{' '}
@@ -229,22 +313,6 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
       )}
       <TaskStatus task={task} />
       <div aria-live="polite">{message}</div>
-      {decisions && (
-        <div className="card" aria-live="polite">
-          <h3>Keputusan taruhan virtual</h3>
-          {decisions.length ? (
-            <Table caption="Keputusan taruhan virtual" rows={decisions} columns={[
-              { label: 'Laga', get: (d) => `${d.home_team} vs ${d.away_team}` },
-              { label: 'Keputusan', get: (d) => <span className={d.action === 'bet' ? 'badge' : 'muted'}>{d.action === 'bet' ? 'Dicatat' : 'Dilewati'}</span> },
-              { label: 'Alasan', wrap: true, get: (d) => d.alasan || '–' },
-              { label: 'Pilihan', get: (d) => SEL[d.selection] || d.selection || '–' },
-              { label: 'Odds', num: true, get: (d) => odd(d.odds) },
-              { label: 'Edge', num: true, get: (d) => signedPct(d.edge) },
-              { label: 'Stake', num: true, get: (d) => money(d.stake) },
-            ]} />
-          ) : <Empty>Tidak ada keputusan.</Empty>}
-        </div>
-      )}
       {ready && list.error && <ErrorBox error={list.error} retry={load} />}
       {ready && list.loading && !data && <Loading>Memuat laga…</Loading>}
       {data && (
@@ -253,12 +321,7 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
           {!matches.length && <Empty>Tidak ada laga dalam 7 hari ke depan. Coba "Muat data liga".</Empty>}
           {matches.map((match) => (
             <MatchCard key={match.match_id} match={match} draft={drafts[match.match_id] || {}}
-              selected={selected.has(match.match_id)}
-              onSelect={(id, on) => setSelected((old) => {
-                const next = new Set(old);
-                if (on) next.add(id); else next.delete(id);
-                return next;
-              })}
+              pick={picks[match.match_id]} onPick={pickOne} risk={risk}
               onDraft={(id, key, v) => setDrafts((old) => ({ ...old, [id]: { ...old[id], [key]: v } }))}
               onSaved={(updated) => {
                 setDrafts((old) => ({ ...old, [updated.match_id]: {} }));
@@ -271,10 +334,21 @@ export default function Matches({ status, setStatus, applyAccount, active, reset
           <p className="muted">Daftar dibuat {dateTime(data.generated_at)}.</p>
         </>
       )}
-      {matches.some((m) => !m.bet) && (
+      {(decisions || matches.some((m) => !m.bet)) && (
         <div className="placebar">
-          <span>{selected.size} laga dipilih</span>
-          <button type="button" className="primary" onClick={place} disabled={task.busy || !selected.size}>Pasang taruhan virtual</button>
+          <div className="placebar-text" aria-live="polite">
+            {decisions ? <PlaceResult decisions={decisions} /> : !placing.busy && !placing.error && (
+              <p>
+                {chosen.length ? `${chosen.length} laga dipilih, total ${money(chosen.reduce((sum, c) => sum + Number(c.stake), 0))}.` : 'Centang hasil di kartu laga untuk memilih.'}
+                {isNum(room) && <span className="muted"> Sisa batas hari ini {money(room)}.</span>}
+              </p>
+            )}
+            <TaskStatus task={placing} />
+          </div>
+          <div className="actions">
+            {ideas.length > 0 && <button type="button" onClick={pickIdeas} disabled={busy}>Pilih saran model ({ideas.length})</button>}
+            <button type="button" className="primary" onClick={place} disabled={busy || !chosen.length}>Pasang taruhan virtual</button>
+          </div>
         </div>
       )}
     </>

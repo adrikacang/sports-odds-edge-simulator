@@ -68,6 +68,7 @@ def test_no_available_cash():
         {"daily_stop_loss_pct": 0.20},
         {"kelly_fraction": 0.5},
         {"min_edge": 0.01},
+        {"max_edge": 0.04},
         {"min_confidence": 0.3},
     ],
 )
@@ -91,6 +92,17 @@ def test_engine_requires_edge_and_confidence():
     assert (low_edge.action, low_edge.reason_code, low_edge.stake) == ("skip", "edge", 0)
     unsure = engine.decide([candidate(p=0.60, odds=1.90, confidence=0.5)], day(), BANK, BANK)[0]
     assert unsure.reason_code == "confidence"
+
+
+def test_engine_skips_the_whole_match_when_one_edge_is_suspiciously_large():
+    """Espanyol-Barcelona 2 Januari 2027: model 12,2%, pasar 5,6%, odds 14,25, edge 74%."""
+    engine = DecisionEngine(RiskCfg(max_edge=0.20))
+    options = [candidate(selection="home", p=0.1224, odds=14.25), candidate(selection="draw", p=0.13, odds=8.5)]
+    decision, = engine.decide(options, day(), BANK, BANK)
+    assert (decision.action, decision.reason_code, decision.selection) == ("skip", "max_edge", "home")
+    assert "74.4%" in decision.alasan and "20%" in decision.alasan
+    assert engine.decide([options[1]], day(), BANK, BANK)[0].action == "bet", "edge 10,5% masih dalam rentang"
+    assert DecisionEngine(RiskCfg()).decide(options, day(), BANK, BANK)[0].action == "bet", "tanpa batas"
 
 
 def test_engine_places_at_most_one_bet_per_match():

@@ -1,7 +1,7 @@
 """Bandingkan batas per taruhan dan per hari pada odds nyata, dengan modal baru setiap musim.
 
     python scripts/compare_limits.py
-    python scripts/compare_limits.py --limits 0.02/0.06 0.10/0.20
+    python scripts/compare_limits.py --limits 0.10/0.20 0.10/0.20/0.20
 
 Hanya menghitung: tidak menulis ke ledger maupun folder laporan, dan tidak mengubah config.yaml.
 Rangkuman hasilnya ada di docs/validasi-data-asli.md.
@@ -24,7 +24,8 @@ from edge_sim.backtest import engine  # noqa: E402
 from edge_sim.backtest.service import dataset_folders, get_dataset  # noqa: E402
 from edge_sim.common.config import load_settings  # noqa: E402
 
-LIMITS = ["0.02/0.06", "0.10/0.06", "0.10/0.20"]  # batas awal, batas antara, dan yang dipakai sekarang
+# Per taruhan / per hari [/ edge maksimum]: batas awal, batas antara, tanpa batas edge, dan yang dipakai sekarang.
+LIMITS = ["0.02/0.06", "0.10/0.06", "0.10/0.20", "0.10/0.20/0.20"]
 MIN_MATCHES = 100  # musim yang terpotong diabaikan
 
 
@@ -33,7 +34,7 @@ def flat_roi(result, risk) -> tuple[int, float]:
     returns = [
         decision.odds * (decision.selection == prediction.outcome) - 1
         for decision, prediction in zip(result.decisions, result.predictions, strict=True)
-        if decision.selection and decision.edge >= risk.min_edge and decision.confidence >= risk.min_confidence
+        if decision.selection and risk.edge_ok(decision.edge) and decision.confidence >= risk.min_confidence
     ]
     return len(returns), mean(returns)
 
@@ -60,8 +61,9 @@ def compare(limits: list[str], key: str) -> dict:
     full = engine.run_backtest(data.matches, data.quotes, data.signals, settings)
     table = {"key": key, "flat": flat_roi(full, settings.risk), "limits": {}}
     for limit in limits:
-        per_bet, per_day = map(float, limit.split("/"))
-        risk = settings.risk.model_copy(update={"max_stake_pct": per_bet, "max_daily_exposure_pct": per_day})
+        per_bet, per_day, *cap = map(float, limit.split("/"))
+        risk = settings.risk.model_copy(update={"max_stake_pct": per_bet, "max_daily_exposure_pct": per_day,
+                                                "max_edge": cap[0] if cap else None})
         changed = settings.model_copy(update={"risk": risk})
         seasons = {}
         for year in [years[0] - 1, *years]:
@@ -81,7 +83,8 @@ def row(name: str, limit: str, final: list[float], start: float) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--datasets", nargs="+")
-    parser.add_argument("--limits", nargs="+", default=LIMITS, help="per taruhan/per hari, mis. 0.10/0.20")
+    parser.add_argument("--limits", nargs="+", default=LIMITS,
+                        help="per taruhan/per hari[/edge maksimum], mis. 0.10/0.20/0.20")
     args = parser.parse_args()
     settings = load_settings()
     keys = args.datasets or [key for key in dataset_folders(settings) if key.endswith("_closing")]

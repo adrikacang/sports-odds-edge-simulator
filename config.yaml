@@ -137,6 +137,7 @@ news_adjustment:
 # Batas dari spesifikasi dijaga di kode: nilai di sini hanya bisa memperketat.
 risk:
   min_edge: 0.04
+  max_edge: 0.20               # di atas ini laga dilewati: biasanya model yang keliru; null = tanpa batas
   min_confidence: 0.6
   kelly_fraction: 0.25
   max_stake_pct: 0.10         # batas per taruhan

@@ -138,11 +138,23 @@ td.wrap { white-space: normal; min-width: 220px; }
 .match-head h3 { margin: 0; overflow-wrap: anywhere; }
 .match table th, .match table td { padding: 6px 4px; }
 .match table th:first-child { white-space: normal; overflow-wrap: anywhere; }
-.match table th:last-child, .match table td:last-child { width: 34%; }
-.match table input { min-width: 72px; padding: 6px 8px; }
+.match table th:last-child, .match table td:last-child { width: 30%; }
+.match label.check { color: inherit; font-size: inherit; cursor: pointer; }
+.match tr.picked th, .match tr.picked td { background: var(--tint); color: var(--on-tint); }
+.tag { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 999px; background: var(--good-bg); color: var(--good); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.pickline { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; margin-top: 12px; }
+.pickline label { flex: 0 1 180px; }
+.pickline p { flex: 1 1 240px; margin: 0; }
+.match table input[type="number"] { min-width: 72px; padding: 6px 8px; }
 .badge { display: inline-block; padding: 0 8px; border-radius: var(--radius); background: var(--tint); color: var(--accent); font-size: 12px; font-weight: 600; }
 .news ul { margin: 4px 0; padding-left: 20px; overflow-wrap: anywhere; }
 .placebar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--accent); border-radius: var(--radius); padding: 8px 12px; }
+
+.placebar-text { flex: 1 1 260px; min-width: 0; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
+.placebar-text p, .placebar-text ul { margin: 2px 0; }
+.placebar-text .notice { margin: 0; }
+.placebar .actions { margin: 0; }
+.placebar a { white-space: nowrap; }
 
 .score-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
 .score-row p { flex: 1 1 220px; margin: 0; overflow-wrap: anywhere; }
@@ -249,6 +261,11 @@ dialog { border: 0; border-radius: 28px; padding: 24px; box-shadow: var(--elev-2
   .appbar nav a { padding: 6px 2px 10px; font-size: 12px; }
 }
 @media (max-width: 480px) {
+  .match table input[type="number"] { min-width: 64px; }
+  .match .tag { margin-left: 0; }
+  .placebar { padding: 10px 12px; }
+  .placebar .actions { flex: 1 1 100%; flex-wrap: nowrap; }
+  .placebar button { flex: 1 1 auto; padding: 8px 10px; font-size: 13px; }
   .card { padding: 14px; }
   .tile { padding: 12px; }
   .tile strong { font-size: 17px; }

@@ -14,7 +14,7 @@ const nf2 = nf({ minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nf4 = nf({ minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const nfCompact = nf({ notation: 'compact', maximumFractionDigits: 2 });
 
-export const money = (v) => (isNum(v) ? `${v < 0 ? '−' : ''}Rp ${nfInt.format(Math.abs(v))}` : '–');
+export const money = (v) => (isNum(v) ? `${v < 0 ? '−' : ''}Rp\u00A0${nfInt.format(Math.abs(v))}` : '–');
 export const signedMoney = (v) => (isNum(v) && v > 0 ? `+${money(v)}` : money(v));
 export const pct = (v) => (isNum(v) ? `${nf1.format(v * 100)}%` : '–');
 export const signedPct = (v) => (isNum(v) && v > 0 ? `+${pct(v)}` : pct(v));

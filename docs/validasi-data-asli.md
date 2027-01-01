@@ -1,6 +1,6 @@
 # Validasi model pada data NYATA (riset/simulasi, modal virtual)
 
-Dibuat 1 Januari 2027. Bagian "Pengaruh batas taruhan yang lebih longgar" ditambahkan 2 Januari 2027; bagian lain memakai aturan modal lama (Rp10 juta, maksimum 2% per taruhan dan 6% per hari).
+Dibuat 1 Januari 2027. Bagian "Pengaruh batas taruhan yang lebih longgar" dan "Edge yang terlalu besar" ditambahkan 2 Januari 2027; bagian lain memakai aturan modal lama (Rp10 juta, maksimum 2% per taruhan dan 6% per hari) dan tanpa batas edge.
 
 ## Jawaban singkat
 
@@ -9,6 +9,7 @@ Tidak ada bukti bahwa Elo, Poisson, atau logistik punya edge terhadap odds pasar
 - Pada EPL (3.516 laga), Championship (5.198), dan La Liga (3.558) 2005-2015 serta NBA 2011-2022 (13.819), Brier semua model lebih buruk daripada closing line, dan interval 95% selisihnya seluruhnya di atas nol.
 - Backtest bawaan pada keempat dataset panjang merugi dan menghabiskan sekitar 95% bankroll virtual.
 - Melonggarkan batas taruhan (2% per taruhan dan 6% per hari menjadi 10% dan 20%) memperbesar kerugian: dari modal Rp1.000.000, rata-rata sisa di akhir musim turun dari Rp740.166 menjadi Rp565.167, dan musim terburuk lebih dalam di keempat liga. Musim untung 6 dari 41, sebelumnya 4.
+- Edge yang sangat besar hampir selalu kesalahan model: pilihan sepak bola dengan edge di atas 50% rugi 51,3%. Sejak 2 Januari 2027 laga dengan edge di atas 20% dilewati; kerugiannya mengecil (rata-rata sisa modal Rp788.390), tetapi tetap rugi.
 - Menurut Brier periode uji, campuran model+pasar terbaik selalu bobot model 0, yaitu pasar saja.
 - Liga Champions 2007-2015 (1.000 laga) dengan model antarliga: log loss 0,930 berbanding 0,911 milik pasar, ROI stake datar -13,6%. Prediksi juaranya baru bisa diuji pada dua musim, dan favorit per 1 Januari gagal juara di keduanya.
 - Satu-satunya dataset dengan ROI positif pada backtest bawaan (EPL 2015-16, 211 laga) hasilnya tidak signifikan, CLV-nya praktis nol, dan masih cocok dengan keberuntungan.
@@ -131,6 +132,47 @@ Modal baru Rp1.000.000 setiap musim, minimum Rp5.000 per taruhan, model bawaan, 
 - Rata-rata NBA pada 10% / 6% tertarik oleh satu musim yang berakhir Rp3,9 juta.
 - Hitungan seperempat Kelly mencapai batas 10% hanya pada 0-0,4% pilihan sepak bola dan 7,8% pilihan NBA. Karena itu batas harian lebih berpengaruh daripada batas per taruhan.
 - Stop-loss harian 5% hanya menahan taruhan baru setelah kerugiannya tercatat. Bila semua taruhan dicatat sekaligus, satu hari buruk bisa menghabiskan sekitar 20% modal.
+
+### Edge yang terlalu besar
+
+Stake datar 1 unit pada pilihan model bawaan di EPL, Championship, dan La Liga 2005-2015 (6.319 pilihan), dikelompokkan menurut besar edge. Angka dari `python scripts/edge_buckets.py`.
+
+| Edge menurut model | Pilihan | Peluang model | Peluang pasar | Kenyataan | ROI [95%] |
+|---|---|---|---|---|---|
+| 4-10% | 2.273 | 38,3% | 33,4% | 32,7% | -11,3% [-17,5; -5,6] |
+| 10-20% | 2.024 | 35,9% | 29,0% | 29,6% | -3,8% [-11,1; +3,9] |
+| 20-30% | 997 | 33,1% | 24,4% | 21,0% | -19,7% [-31,2; -8,2] |
+| 30-50% | 679 | 28,1% | 18,3% | 17,8% | -12,4% [-27,7; +6,7] |
+| di atas 50% | 346 | 24,9% | 12,7% | 7,5% | -51,3% [-71,1; -30,4] |
+
+- Di semua kelompok kenyataan dekat dengan pasar atau lebih buruk, bukan dengan model.
+- Edge terbesar biasanya lawan dari favorit kuat: model meremehkan favorit, lalu menganggap odds besar lawannya kemurahan. Pilihan dengan odds 8 ke atas rugi 32,2% (590 pilihan).
+
+Karena itu `risk.max_edge: 0.20` dipasang: bila salah satu hasil punya edge di atas 20%, seluruh laga dilewati. Batasnya dipilih hanya dari laga sebelum 1 Juli 2010, lalu diuji pada laga sesudahnya:
+
+| Batas edge | ROI 2005-2010 (memilih) | ROI 2010-2015 (menguji) [95%] |
+|---|---|---|
+| Tanpa batas | -16,0% | -9,1% [-15,0; -3,0] |
+| 50% | -13,2% | -7,4% [-14,5; -0,4] |
+| 40% | -12,4% | -7,2% [-14,0; 0,0] |
+| 30% | -11,9% | -8,1% [-14,9; -2,0] |
+| **20%** | **-10,0%** | **-5,4% [-12,2; +1,2]** |
+| 15% | -10,9% | -6,3% [-14,1; +1,5] |
+| 10% | -11,3% | -11,4% [-19,7; -2,4] |
+
+Pengaruhnya pada seluruh periode, dengan aturan modal sekarang (Rp1.000.000, 10% / 20%):
+
+| Liga (musim) | ROI datar tanpa batas | Dengan batas 20% | Rata-rata modal akhir tanpa batas | Dengan batas 20% | Musim terburuk dengan batas | Musim untung |
+|---|---|---|---|---|---|---|
+| EPL (10) | -16,0% | -12,0% | Rp633.017 | Rp869.329 | Rp745.472 | 2 / 1 |
+| Championship (10) | -7,3% | -4,3% | Rp699.511 | Rp865.875 | Rp544.231 | 2 / 2 |
+| La Liga (10) | -15,3% | -8,9% | Rp534.628 | Rp912.843 | Rp750.029 | 0 / 3 |
+| NBA (11) | -3,7% | -4,4% | Rp409.118 | Rp531.230 | Rp180.355 | 2 / 0 |
+| Semua (41) | - | - | Rp565.167 | Rp788.390 | Rp180.355 | 6 / 6 |
+
+- Batas ini rem, bukan sumber untung. Sebagian besar perbaikan sisa modal berasal dari taruhan yang lebih sedikit dan lebih kecil.
+- Pada NBA ROI-nya tidak membaik (edge besar tidak lebih buruk daripada edge kecil), dan tidak ada musim yang untung. Batasnya tetap dipakai untuk semua liga agar aturannya sederhana.
+- Interval 95% pada periode uji masih mencakup nol di satu sisi dan rugi 12% di sisi lain, jadi besarnya perbaikan tidak pasti.
 
 ### Akurasi peluang terhadap closing line
 

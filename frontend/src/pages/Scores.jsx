@@ -3,7 +3,7 @@ import { Outcome, ScoreActions } from '../actions.jsx';
 import { STATUS, api, count, dateTime, downloadCsv, money, odd, pct, pickName, signedMoney, signedPct, tone } from '../lib.js';
 import { Empty, ErrorBox, Loading, Notice, Table, TaskStatus, Tile, useTask } from '../ui.jsx';
 
-const CSV = ['id', 'match_id', 'decided_at', 'kickoff', 'league', 'sport', 'home', 'away', 'selection', 'odds', 'closing_odds', 'clv', 'p_model', 'edge', 'stake', 'status', 'score', 'pnl', 'alasan'];
+const CSV = ['id', 'match_id', 'decided_at', 'kickoff', 'league', 'sport', 'home', 'away', 'selection', 'odds', 'closing_odds', 'clv', 'p_model', 'edge', 'stake', 'status', 'score', 'pnl', 'alasan', 'source'];
 
 function ScoreForm({ bet, onDone }) {
   const task = useTask();
@@ -119,6 +119,7 @@ export default function Scores({ status, account, accountError, loadAccount, app
                 { label: 'Liga', get: (b) => b.league },
                 { label: 'Laga', get: (b) => `${b.home} vs ${b.away}` },
                 { label: 'Pilihan', get: pickName },
+                { label: 'Asal', get: (b) => (b.source === 'manual' ? 'Manual' : 'Model') },
                 { label: 'Odds', num: true, get: (b) => odd(b.odds) },
                 { label: 'Closing', num: true, get: (b) => odd(b.closing_odds) },
                 { label: 'CLV', num: true, get: (b) => signedPct(b.clv) },

@@ -49,17 +49,18 @@ def build_candidates(
 
 
 def could_clear_edge(
-    base_probs: dict[str, float], prices: dict[str, float], max_shift: float, min_edge: float
+    base_probs: dict[str, float], prices: dict[str, float], max_shift: float, min_edge: float,
+    max_edge: float | None = None,
 ) -> bool:
-    """Saringan hemat token: apakah berita SEBAIK APA PUN masih bisa meloloskan laga ini?
+    """Saringan hemat token: adakah geseran berita yang masih bisa meloloskan laga ini?
 
-    Jika tidak ada pilihan yang bisa mencapai min_edge setelah geseran maksimal,
+    Bila edge terbaiknya tetap di luar rentang min_edge sampai max_edge untuk semua geseran yang mungkin,
     News Agent tidak perlu dipanggil.
     """
-    for selection, odds in prices.items():
-        p = base_probs[selection]
-        if selection != "draw":
-            p = min(1.0, p + max_shift)
-        if p * odds - 1.0 >= min_edge:
+    sign = {"home": 1, "away": -1, "draw": 0}
+    for step in range(-12, 13):
+        shift = max_shift * step / 12
+        top = max(min(1.0, max(0.0, base_probs[s] + sign[s] * shift)) * odds - 1.0 for s, odds in prices.items())
+        if top >= min_edge and (max_edge is None or top <= max_edge):
             return True
     return False

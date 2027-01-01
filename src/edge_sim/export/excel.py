@@ -21,7 +21,7 @@ PICKS_SHEET, ODDS_SHEET, SKIPPED_SHEET = "Pilihan", "Isi Odds", "Dilewati"
 PROPOSED = "usulan"  # status pilihan yang belum masuk ledger
 # ROI taruhan datar: tidak berubah saat aturan modal diganti (docs/validasi-data-asli.md).
 DISCLAIMER = ("SIMULASI modal virtual. Pada uji data nyata model bawaan RUGI di semua kompetisi yang diuji (ROI taruhan "
-              "datar: EPL -16,0%, Championship -7,3%, La Liga -15,3%, NBA -3,7%, Liga Champions -13,6%) dan kalah akurat "
+              "datar, sebelum batas edge 20% dipasang: EPL -16,0%, Championship -7,3%, La Liga -15,3%, NBA -3,7%, Liga Champions -13,6%) dan kalah akurat "
               "dari odds pasar. Jangan dipakai bertaruh uang asli.")
 RUPIAH = '"Rp"#,##0;[Red]-"Rp"#,##0;"Rp"0'
 

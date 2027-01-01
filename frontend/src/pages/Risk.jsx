@@ -66,7 +66,7 @@ export default function Risk({ status }) {
       {result && (
         <>
           {!result.eligible && (
-            <Notice level="warning">Edge menurut model di bawah minimum {pct(result.min_edge)}, sehingga tidak ada taruhan sama sekali (garis datar).</Notice>
+            <Notice level="warning">Edge menurut model di luar rentang yang dipakai ({pct(result.min_edge)} {result.max_edge ? `sampai ${pct(result.max_edge)}` : 'ke atas'}), sehingga tidak ada taruhan sama sekali (garis datar).</Notice>
           )}
           <div className="tiles">
             <Tile label="Edge menurut model" value={signedPct(result.edge_model)} cls={tone(result.edge_model)} />
