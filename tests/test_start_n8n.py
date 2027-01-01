@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import re
 import subprocess
 from urllib.parse import urlsplit
@@ -10,11 +9,8 @@ from urllib.parse import urlsplit
 import pytest
 import yaml
 
+import start_n8n
 from helpers import ROOT
-
-_spec = importlib.util.spec_from_file_location("start_n8n", ROOT / "scripts" / "start_n8n.py")
-start_n8n = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(start_n8n)
 
 DAILY, MANUAL = "edgeSimDaily0001", "edgeSimManual001"
 

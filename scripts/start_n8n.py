@@ -20,6 +20,8 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.request import urlopen
 
+from set_key import write_env
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / "n8n" / "workflows"
 IMAGE = "edge-sim:local"
@@ -57,13 +59,10 @@ def succeeds(*args: str, timeout: float = 30) -> bool:
 
 def ensure_password(env: Path) -> bool:
     """Isi POSTGRES_PASSWORD dengan nilai acak bila kosong. Nilainya tidak pernah ditampilkan."""
-    text = env.read_text(encoding="utf-8-sig")
-    found = re.search(r"(?m)^POSTGRES_PASSWORD=(.*)$", text)
-    if found and found[1].strip():
+    if re.search(r"(?m)^POSTGRES_PASSWORD=[^\S\n]*\S", env.read_text(encoding="utf-8-sig")):
         return False
-    line = "POSTGRES_PASSWORD=" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(28))
-    text = text[:found.start()] + line + text[found.end():] if found else f"{text.rstrip()}\n{line}\n"
-    env.write_text(text, encoding="utf-8")
+    alphabet = string.ascii_letters + string.digits
+    write_env(env, "POSTGRES_PASSWORD", "".join(secrets.choice(alphabet) for _ in range(28)))
     return True
 
 

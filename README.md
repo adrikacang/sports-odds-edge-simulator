@@ -25,6 +25,7 @@ Keluaran utama aplikasi adalah file Excel berisi tim yang dipilih dan jumlah tar
 |---|---|---|
 | Buat Excel | `buat_excel.bat` | `sh buat_excel.sh` |
 | Baca odds yang sudah diisi | seret file Excel ke `buat_excel.bat` | `sh buat_excel.sh berkas.xlsx` |
+| Isi kunci API | `isi_kunci.bat` | `sh isi_kunci.sh` |
 | Dashboard web | `jalankan_web.bat` | `sh jalankan_web.sh` |
 | Penjadwal otomatis n8n (Docker) | `jalankan_n8n.bat` | `sh jalankan_n8n.sh` |
 
@@ -133,7 +134,7 @@ Dataset `sample` bersifat **sintetis** (liga `EPL-SIM`, `ISL-SIM`, `NBA-SIM`). H
 
 ## API key (`.env`)
 
-Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat.
+Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat. Cara termudah mengisi dua kunci pertama adalah `isi_kunci.bat`: tempel kuncinya di jendela yang muncul. Kunci The Odds API langsung dicoba tanpa memakan kredit.
 
 | Variabel | Kegunaan |
 |---|---|
@@ -312,7 +313,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 194 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 200 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 
@@ -339,7 +340,7 @@ Log ada di folder `logs/`.
 
 Jangan anggap hal berikut sudah terbukti bekerja:
 
-- Panggilan nyata dengan API key (The Odds API, balldontlie, Apify).
+- Panggilan nyata ke balldontlie dan adapter Apify, serta skor dan closing odds dari The Odds API. Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga cocok dengan jadwal, 1 kredit per liga.
 - LLM nyata: Ollama di PC ini maupun API kompatibel OpenAI.
 - Menjalankan kontainer di PC ini, termasuk Postgres dan bagian akhir `jalankan_n8n.bat` (menunggu layanan siap, memasang workflow). Image sudah terunduh dan terbangun, tetapi kontainer baru bisa menyala setelah Windows di-restart. Kedua workflow n8n sudah lulus impor dan eksekusi di n8n 3.7.9 (Docker, Linux) terhadap layanan tiruan. Langkah-langkahnya juga sudah diuji terhadap layanan asli tanpa n8n (`tests/test_n8n_flow.py`). Gabungan keduanya di Docker belum pernah dijalankan.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
