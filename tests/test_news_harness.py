@@ -1,0 +1,202 @@
+"""News Agent: semua memakai LLM dan fetch tiruan, tanpa jaringan."""
+
+import json
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from edge_sim.common.config import LeagueCfg, NewsCfg, Settings
+from edge_sim.common.schemas import Match, Sport
+from edge_sim.news import api, mcp_server
+from edge_sim.news.harness import BUDGET_ERROR, NewsHarness, llm_status
+from edge_sim.news.sources import FPL_URL, fpl_availability, parse_feed
+from edge_sim.news.trim import build_text, relevant_articles
+
+NOW = datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
+FEED = "https://feed.test/rss"
+GOOD = json.dumps({"absent_players": ["Bukayo Saka", "Tokoh Karangan"], "impact": -1.0, "confidence": 0.7})
+
+
+def rss(*items):
+    body = "".join(
+        f"<item><title>{title}</title><description><![CDATA[<p>{desc}</p>]]></description>"
+        f"<link>https://feed.test/{i}</link><pubDate>{format_datetime(NOW - timedelta(days=age))}</pubDate></item>"
+        for i, (title, desc, age) in enumerate(items)
+    )
+    return f'<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>{body}</channel></rss>'
+
+
+NEWS = rss(("Arsenal injury blow", "Bukayo Saka ruled out for Arsenal", 1))
+
+
+class Fetch:
+    def __init__(self, pages):
+        self.pages, self.calls = pages, []
+
+    def __call__(self, url):
+        self.calls.append(url)
+        if url not in self.pages:
+            raise OSError("offline")
+        return self.pages[url]
+
+
+class Llm:
+    def __init__(self, *replies):
+        self.replies, self.prompts = list(replies), []
+
+    def __call__(self, system, user):
+        self.prompts.append(user)
+        return self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
+
+
+def settings(tmp_path, fpl=False, **news):
+    return Settings(
+        root=tmp_path,
+        news=NewsCfg(**news),
+        leagues={"EPL": LeagueCfg(name="EPL", sport=Sport.SOCCER, fpl=fpl, rss=[FEED])},
+    )
+
+
+def harness(tmp_path, llm, pages=None, **kwargs):
+    fetch = Fetch({FEED: NEWS} if pages is None else pages)
+    return NewsHarness(settings(tmp_path, **kwargs), llm=llm, fetch=fetch,
+                       cache_dir=tmp_path / "cache", now=lambda: NOW)
+
+
+def match(home="Arsenal", away="Chelsea"):
+    return Match(match_id="m1", league="EPL", sport=Sport.SOCCER, kickoff=NOW + timedelta(days=1),
+                 home_team=home, away_team=away)
+
+
+def test_filter_keeps_relevant_and_caps_chars():
+    items = parse_feed(rss(
+        ("Man City injury latest", "Rodri is a doubt", 1),
+        ("Man City injury latest!", "Rodri is a doubt", 2),  # judul hampir sama
+        ("City council injury figures", "Road injuries rise in the United Kingdom", 1),
+        ("Manchester City unveil new kit", "Shirt goes on sale", 1),
+        ("Manchester City injury", "Old story", 30),
+        ("Manchester City: Haaland absen", "cedera " + "x" * 900, 3),
+    ))
+    found = relevant_articles(items, "Manchester City", NOW)
+    assert [a.title for a in found] == ["Man City injury latest", "Manchester City: Haaland absen"]
+    text, links = build_text(found, 200)
+    assert len(text) <= 200 and len(links) == 2
+    assert "<p>" not in text
+
+
+def fpl_data():
+    def player(name, team, status, points, chance=None, days=1):
+        return {"web_name": name, "team": team, "status": status, "total_points": points,
+                "chance_of_playing_next_round": chance, "minutes": 900,
+                "news": "", "news_added": (NOW - timedelta(days=days)).isoformat()}
+
+    return {
+        "teams": [{"id": 1, "name": "Arsenal"}, {"id": 2, "name": "Man Utd"}],
+        "elements": [
+            player("Saka", 1, "i", 8),
+            player("Rice", 1, "d", 10, days=40),
+            player("Loan", 1, "u", 2),
+            player("Fit", 1, "a", 80),
+            player("Bruno", 2, "a", 100),
+        ],
+    }
+
+
+def test_structured_impact():
+    found = fpl_availability(fpl_data(), "Arsenal FC", NOW)
+    # 1.0*1.0*0.08 + 0.5*0.3*0.10 = 0.095 -> -0.095/0.08
+    assert found.impact == -1.19
+    assert found.absent_players == ["Saka", "Rice"]
+    assert fpl_availability(fpl_data(), "Manchester United", NOW).impact == 0
+    assert fpl_availability(fpl_data(), "Persib", NOW) is None
+
+
+def test_structured_skips_llm(tmp_path):
+    llm = Llm(GOOD)
+    h = harness(tmp_path, llm, {FPL_URL: json.dumps(fpl_data())}, fpl=True)
+    result = h.get_match_signals(match("Arsenal", "Manchester United"))
+    assert [s.origin for s in result.signals] == ["structured", "structured"]
+    assert result.signals[0].sources == [FPL_URL] and result.signals[0].as_of == NOW
+    assert not llm.prompts and not result.errors
+    assert h.downloader.fetch.calls == [FPL_URL]
+
+
+def test_invalid_output_retried_twice_then_ignored(tmp_path):
+    llm = Llm("bukan json")
+    result = harness(tmp_path, llm).get_match_signals(match())
+    assert len(llm.prompts) == result.llm_calls == 3
+    assert not result.signals and result.errors
+    assert harness(tmp_path, llm).get_match_signals(match()).llm_calls == 0
+
+
+def test_valid_after_one_retry(tmp_path):
+    llm = Llm('{"impact": 9}', GOOD)
+    result = harness(tmp_path, llm).get_match_signals(match())
+    assert result.llm_calls == 2 and result.tokens_estimated > 440
+    (signal,) = result.signals
+    assert signal.team == "Arsenal" and signal.origin == "llm"
+    assert signal.absent_players == ["Bukayo Saka"]  # nama karangan dibuang
+    assert signal.sources == ["https://feed.test/0"]
+
+
+def test_cache_prevents_second_call(tmp_path):
+    llm = Llm(GOOD)
+    h = harness(tmp_path, llm)
+    h.get_match_signals(match())
+    second = h.get_match_signals(match())
+    assert second.llm_calls == 0 and second.used_cache and len(second.signals) == 1
+    forced = h.get_match_signals(match(), force=True)
+    assert forced.llm_calls == 0 and len(llm.prompts) == 1
+    assert h.downloader.fetch.calls == [FEED, FEED]
+
+
+def test_budget_blocks_llm(tmp_path):
+    llm = Llm(GOOD)
+    result = harness(tmp_path, llm, daily_token_budget=100).get_match_signals(match())
+    assert not llm.prompts and result.errors == [BUDGET_ERROR]
+
+
+def test_provider_none_never_calls(tmp_path):
+    llm = Llm(GOOD)
+    result = harness(tmp_path, llm, provider="none").get_match_signals(match())
+    assert not llm.prompts and not result.signals and not result.errors
+    assert llm_status(settings(tmp_path, provider="none"))[0] is False
+
+
+def test_failures_are_reported_not_raised(tmp_path):
+    offline = harness(tmp_path, Llm(GOOD), {}).get_match_signals(match())
+    assert offline.errors and not offline.signals
+
+    def broken(system, user):
+        raise TimeoutError("lambat")
+
+    result = harness(tmp_path, broken).get_match_signals(match())
+    assert result.llm_calls == 1 and "LLM gagal" in result.errors[0]
+
+
+@pytest.fixture
+def mocked(tmp_path):
+    return harness(tmp_path, Llm(GOOD))
+
+
+def test_api(mocked, monkeypatch):
+    monkeypatch.setattr(api, "llm_status", lambda s: (True, "tiruan"))
+    api.app.dependency_overrides[api.get_harness] = lambda: mocked
+    try:
+        client = TestClient(api.app)
+        assert client.get("/health").json() == {"status": "ok", "llm": {"available": True, "detail": "tiruan"}}
+        body = client.post("/signals", json={"matches": [match().model_dump(mode="json")]}).json()
+    finally:
+        api.app.dependency_overrides.clear()
+    (entry,) = body["results"]
+    assert entry["match_id"] == "m1" and entry["llm_calls"] == 1
+    assert entry["signals"][0]["team"] == "Arsenal"
+
+
+def test_mcp_tool(mocked, monkeypatch):
+    monkeypatch.setattr(mcp_server, "_harness", lambda: mocked)
+    out = mcp_server.get_news_signal("m1", "EPL", "Arsenal", "Chelsea", "2027-01-02T12:00:00Z")
+    assert out["signals"][0]["impact"] == -1.0 and out["errors"] == []
+    assert mcp_server.get_news_signal("m1", "XXX", "A", "B", "2027-01-02")["errors"]
