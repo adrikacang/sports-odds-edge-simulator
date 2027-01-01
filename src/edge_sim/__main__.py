@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 import webbrowser
-from datetime import date
+from datetime import date, timedelta
 
 from .common.config import load_settings
 from .common.logging import setup_logging
@@ -28,6 +28,23 @@ def _open_file(path) -> None:
             subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", str(path)], check=False)
     except OSError as exc:
         print(f"Berkas tidak bisa dibuka otomatis ({exc}). Buka manual: {path}")
+
+
+def _refresh_stale(service, max_age: timedelta = timedelta(hours=12)) -> None:
+    """Muat ulang riwayat yang kosong atau sudah lama, agar Excel tidak kosong di PC baru."""
+    settings = service.settings
+    for league, cfg in settings.leagues.items():
+        if (cfg.balldontlie and not settings.secret("BALLDONTLIE_API_KEY")
+                and not settings.data_path("history", f"{league}.csv").is_file()):
+            continue  # belum ada sumber data NBA yang bisa dimuat
+        updated = service.history.load(league).updated_at
+        if updated and service.now() - updated < max_age:
+            continue
+        print(f"Memperbarui data {league} (pemakaian pertama bisa beberapa menit)...", file=sys.stderr)
+        try:
+            service.refresh_history(league)
+        except Exception as exc:  # satu sumber gagal tidak menghentikan liga lain
+            print(f"{league}: {exc}", file=sys.stderr)
 
 
 def _daily(service, days: float) -> dict:
@@ -141,6 +158,7 @@ def main(argv: list[str] | None = None) -> None:
             service.export_picks(path, days=max(args.days, 2), record=False)
             print(f"Excel: {path}")
         elif args.command == "picks":
+            _refresh_stale(service)
             if args.odds_file:
                 _print(service.import_odds(args.odds_file))
             path = args.out or service.picks_path()

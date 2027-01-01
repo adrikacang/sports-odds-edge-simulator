@@ -2,23 +2,34 @@
 
 Simulator untuk belajar dan meneliti apakah sebuah model bisa menemukan "edge" terhadap odds bandar pada EPL, Super League Indonesia, dan NBA.
 
-**Mode simulasi saja.** Semua uang adalah modal virtual. Aplikasi tidak pernah memasang taruhan ke bandar mana pun. Model belum terbukti punya edge, jadi keluarannya bukan saran untuk bertaruh uang asli.
+**Mode simulasi saja.** Semua uang adalah modal virtual. Aplikasi tidak pernah memasang taruhan ke bandar mana pun. Pada uji data nyata, model bawaan **rugi** (lihat di bawah), jadi keluarannya bukan saran untuk bertaruh uang asli.
 
 Penjelasan rumus (margin, Elo, Poisson + Dixon-Coles, regresi logistik, edge, Kelly, metrik evaluasi) ada di [docs/Panduan-Algoritma.docx](docs/Panduan-Algoritma.docx).
 
+## Hasil uji pada data nyata
+
+| Data (closing odds) | Model bawaan | ROI backtest | Brier model / odds pasar |
+|---|---|---|---|
+| EPL 2005-2015, 3.516 laga | Poisson | -14,6% | 0,575 / 0,563 |
+| NBA 2011-2022, 13.819 laga | Elo | -6,7% | 0,431 / 0,409 |
+
+Brier lebih kecil lebih baik. Tidak ada bukti edge: selisih model terhadap pasar yang tampak seperti edge ternyata kesalahan model. Rincian, sumber data, dan keterbatasannya ada di [docs/validasi-data-asli.md](docs/validasi-data-asli.md).
+
 ## Mulai cepat: daftar taruhan virtual (Excel)
 
-Keluaran utama aplikasi adalah file Excel berisi tim yang dipilih dan jumlah taruhan virtualnya. Selesaikan dulu [Instalasi](#instalasi), lalu (PowerShell; di Linux ganti `.\.venv\Scripts\python.exe` dengan `.venv/bin/python`):
+Keluaran utama aplikasi adalah file Excel berisi tim yang dipilih dan jumlah taruhan virtualnya. Butuh Python 3.11 atau lebih baru dan internet.
 
-```powershell
-# 1. Muat riwayat hasil dan jadwal (perlu internet)
-.\.venv\Scripts\python.exe -m edge_sim refresh --league EPL
+| Keperluan | Windows (dobel-klik) | Linux |
+|---|---|---|
+| Buat Excel | `buat_excel.bat` | `sh buat_excel.sh` |
+| Baca odds yang sudah diisi | seret file Excel ke `buat_excel.bat` | `sh buat_excel.sh berkas.xlsx` |
+| Dashboard web | `jalankan_web.bat` | `sh jalankan_web.sh` |
 
-# 2. Buat daftar untuk laga 2 hari ke depan
-.\.venv\Scripts\python.exe -m edge_sim picks --days 2
-```
+Penyiapan (`siapkan.bat` / `siapkan.sh`) dipanggil otomatis: membuat `.venv`, memasang paket, dan menyalin `.env.example` ke `.env`.
 
-File disimpan di `data/picks/daftar-taruhan-virtual-<tanggal-jam>.xlsx` dengan tiga lembar:
+`buat_excel` memperbarui data liga sendiri bila kosong atau lebih dari 12 jam (pemakaian pertama bisa beberapa menit). NBA butuh `BALLDONTLIE_API_KEY` gratis di `.env`, atau berkas `data/history/NBA.csv`.
+
+Excel terbuka otomatis dan tersimpan di `data/picks/daftar-taruhan-virtual-<tanggal-jam>.xlsx` dengan tiga lembar:
 
 | Lembar | Isi |
 |---|---|
@@ -26,11 +37,13 @@ File disimpan di `data/picks/daftar-taruhan-virtual-<tanggal-jam>.xlsx` dengan t
 | `Isi Odds` | Laga yang belum punya odds (atau odds-nya kedaluwarsa); isi kolom kuning |
 | `Dilewati` | Laga yang tidak masuk daftar beserta alasannya |
 
-Tanpa `ODDS_API_KEY` (dan selalu untuk Super League, kecuali Anda mengonfigurasi Apify), daftar pertama biasanya kosong. Isi odds desimal di lembar `Isi Odds`, simpan, lalu baca kembali:
+Tanpa `ODDS_API_KEY` (dan selalu untuk Super League, kecuali Anda mengonfigurasi Apify), daftar pertama biasanya kosong. Isi odds desimal di lembar `Isi Odds`, simpan, lalu seret file itu ke `buat_excel.bat` atau:
 
 ```powershell
-.\.venv\Scripts\python.exe -m edge_sim picks --odds-file "data\picks\nama-file-yang-diisi.xlsx"
+.\.venv\Scripts\python.exe -m edge_sim picks --odds-file "data\picks\nama-file-yang-diisi.xlsx" --open
 ```
+
+Lembar `Isi Odds` hanya berisi laga dalam rentang `--days`. Bila kosong, mungkin memang belum ada jadwal dekat: per 1 Januari 2027, laga Super League berikutnya pada data TheSportsDB yang termuat adalah 14 Januari 2027.
 
 Opsi `picks`:
 
@@ -40,14 +53,15 @@ Opsi `picks`:
 | `--out file.xlsx` | Lokasi file keluaran |
 | `--odds-file file.xlsx` | Impor odds dari lembar `Isi Odds`, lalu buat daftar baru |
 | `--no-record` | Hanya usulan; taruhan virtual tidak dicatat |
+| `--open` | Buka Excel setelah dibuat |
 
 **Perhatikan:** tanpa `--no-record`, pilihan langsung dicatat sebagai taruhan virtual di ledger (status `dicatat`). Daftar yang kosong adalah hasil yang wajar: tidak ada laga yang lolos aturan (edge minimal 4%, confidence minimal 0,6, dan batas risiko).
 
 Lihat contoh formatnya di [contoh/contoh-daftar-taruhan-virtual.xlsx](contoh/contoh-daftar-taruhan-virtual.xlsx) (data sintetis, tim dan odds fiktif; dibuat oleh `scripts/make_example_excel.py`). Dari web, file yang sama bisa diunduh di `http://127.0.0.1:8000/api/picks.xlsx?days=2`; unduhan ini tidak mencatat apa pun.
 
-## Instalasi
+## Instalasi manual
 
-Butuh Python 3.11 atau lebih baru.
+Skrip di atas sudah cukup untuk pemakaian biasa. Langkah manual di bawah ini juga memasang alat test.
 
 ### Windows (PowerShell)
 
@@ -72,13 +86,20 @@ Alternatif tanpa memasang paket: `pip install -r requirements.txt`, lalu set `PY
 ## Halaman web
 
 ```powershell
-.\.venv\Scripts\python.exe -m edge_sim web            # http://127.0.0.1:8000
+.\.venv\Scripts\python.exe -m edge_sim web --open     # http://127.0.0.1:8000
 .\.venv\Scripts\python.exe -m edge_sim web --port 8080
 ```
 
-Dari halaman web Anda bisa menjalankan simulasi historis, memuat data liga, mencari berita, mengisi odds, memasang taruhan virtual, mengecek skor, mengambil closing odds, melihat akun, dan mengekspor data. Kontrak API ada di [docs/web-api.md](docs/web-api.md), dokumentasi interaktif di `/docs`.
+Dashboard memiliki tab **Ringkasan**, **Simulasi** (backtest), **Laga Mendatang** (muat data, berita, odds, taruhan virtual), **Cek Skor** (skor, closing odds, akun, ekspor CSV), dan **Risiko**. Kontrak API ada di [docs/web-api.md](docs/web-api.md), dokumentasi interaktif di `/docs`.
 
-Dashboard sedang dibangun ulang dengan React (sumber di `frontend/`, hasil build di `src/edge_sim/web/static`). Node.js hanya diperlukan untuk membangun ulang tampilan, tidak untuk menjalankan aplikasi. Nama tombol dapat berbeda antarversi.
+Dashboard dibuat dengan React. Sumbernya di `frontend/`, dan hasil build sudah ikut di `src/edge_sim/web/static`, jadi Node.js tidak diperlukan untuk menjalankan aplikasi. Untuk membangun ulang (Node 20.19+ atau 22.12+):
+
+```bash
+cd frontend
+npm ci
+npm run build    # menimpa src/edge_sim/web/static
+npm run dev      # pengembangan; /api diteruskan ke 127.0.0.1:8000
+```
 
 ### Simulator risiko
 
@@ -115,7 +136,9 @@ Semua kunci opsional. Jangan commit `.env` atau menempelkan kunci di chat.
 |---|---|
 | `ODDS_API_KEY` | [The Odds API](https://the-odds-api.com/): odds dan skor EPL serta NBA |
 | `BALLDONTLIE_API_KEY` | [balldontlie](https://www.balldontlie.io/): riwayat NBA |
-| `THESPORTSDB_KEY` | Opsional untuk Super League; tanpa ini dipakai kunci publik `123` (belum ada di `.env.example`) |
+| `THESPORTSDB_KEY` | Opsional untuk Super League; kosong = kunci publik `123` |
+| `POSTGRES_PASSWORD` | Wajib hanya untuk Docker (huruf dan angka saja) |
+| `DOCKER_OLLAMA_URL` | Docker memakai Ollama di PC: `http://host.docker.internal:11434` |
 | `APIFY_TOKEN` | Hanya bila memakai adapter Apify (atur juga `odds.apify.<LIGA>` di `config.yaml`) |
 | `LLM_PROVIDER`, `LLM_MODEL` | `ollama`, `openai`, atau `none` |
 | `OLLAMA_URL`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` | Alamat dan kunci LLM |
@@ -151,7 +174,7 @@ Riwayat di-cache di `data/history/<LIGA>.json`. Bila sumber gagal, Anda bisa men
 
 | Liga | Hasil dan jadwal | Odds | Batasan |
 |---|---|---|---|
-| EPL | GitHub `datasets/football-datasets` + API Fantasy Premier League; cadangan openfootball | The Odds API atau manual | Jam kickoff pada data riwayat diasumsikan 15.00 UTC |
+| EPL | openfootball `football.json` (CC0, musim lalu) + API Fantasy Premier League (musim berjalan); cadangan openfootball | The Odds API atau manual | - |
 | Super League (`ISL`) | TheSportsDB (liga 4790) | Manual (tidak ada di The Odds API) atau Apify | Maksimum 30 permintaan/menit; pemuatan pertama bisa beberapa menit |
 | NBA | balldontlie (wajib `BALLDONTLIE_API_KEY`, gratis) atau CSV | The Odds API atau manual | 5 permintaan/menit; pemuatan pertama lambat |
 
@@ -167,11 +190,11 @@ Urutannya: data cedera terstruktur FPL (EPL, 0 token), lalu RSS yang disaring, b
 - Laga dilewati bila edge mustahil tercapai walau pergeseran maksimal, confidence rendah, atau belum ada odds.
 - Batas default: 5 artikel, 1.200 karakter, 220 token keluaran, anggaran 30.000 token/hari, cache 6 jam, dan cache verdict.
 
-Untuk LLM lokal, pasang [Ollama](https://ollama.com/) lalu `ollama pull qwen2.5:7b`. **Unduhannya beberapa gigabyte**, jadi jangan dilakukan dengan data seluler.
+Untuk LLM lokal, pasang [Ollama](https://ollama.com/) lalu `ollama pull qwen2.5:7b`. **Unduhannya sekitar 4,7 GB** ([halaman model Ollama](https://ollama.com/library/qwen2.5:7b)), jadi jangan dilakukan dengan data seluler.
 
 ## Layanan API terpisah
 
-Halaman web sudah cukup untuk pemakaian biasa. Layanan berikut dipakai untuk integrasi (misalnya n8n):
+Halaman web sudah cukup untuk pemakaian biasa. Layanan berikut dipakai untuk integrasi (misalnya n8n); Docker Compose menjalankannya sekaligus:
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn edge_sim.web.app:app --port 8000
@@ -183,13 +206,60 @@ Halaman web sudah cukup untuk pemakaian biasa. Layanan berikut dipakai untuk int
 | Port | Layanan | Endpoint |
 |---|---|---|
 | 8000 | Web | `/`, `/api/...` |
-| 8001 | Odds | `GET /health`, `/odds`, `/news-targets`, `/candidates`; `POST /evaluate`, `/news`, `/closing-snapshot`, `/settle`, `/refresh` |
+| 8001 | Odds | `GET /health`, `/odds`, `/news-targets`, `/candidates`, `/picks.xlsx?days=2` (unduh, tidak mencatat); `POST /evaluate`, `/news`, `/closing-snapshot`, `/settle`, `/refresh`, `/picks` (tulis ke `data/picks`; isi `{"days":2,"record":false}`) |
 | 8002 | Keputusan | `GET /health`, `/account`; `POST /decide` |
 | 8003 | Berita | `GET /health`; `POST /signals` |
 
-Permintaan `POST` ke web, odds, dan keputusan harus `Content-Type: application/json`. Layanan tidak memakai autentikasi: biarkan di `127.0.0.1`. Layanan berita (8003) juga tidak memiliki pemeriksaan host/asal seperti tiga lainnya, jadi jangan dibuka ke jaringan.
+Semua layanan memeriksa Host dan asal permintaan, dan `POST` harus `Content-Type: application/json`. Tidak ada autentikasi, jadi biarkan di `127.0.0.1`.
 
-<!-- BAGIAN-DOCKER-N8N -->
+## Docker (opsional)
+
+`docker-compose.yml` menjalankan Postgres 17 (`db`), web (8000), odds (8001), decision (8002), news (8003), n8n (5678, image `n8nio/n8n:3.7.9`), dan Ollama (11434, profil `llm`). Semua port yang dibuka hanya di `127.0.0.1`.
+
+**Ledger Docker (Postgres) terpisah dari ledger SQLite** yang dipakai `buat_excel` dan CLI. Taruhan virtual di satu sisi tidak muncul di sisi lain. Folder `data/` (riwayat, Excel) dipakai bersama.
+
+1. Salin `.env.example` ke `.env` (lewati bila sudah ada), isi `POSTGRES_PASSWORD` dengan huruf dan angka saja.
+2. Jalankan:
+   ```bash
+   docker compose up -d --build
+   ```
+3. Hentikan dengan `docker compose down` (data di volume tetap ada; `down -v` menghapusnya).
+
+Untuk LLM, pilih salah satu (unduhan model sekitar 4,7 GB, belum termasuk image Docker):
+
+```bash
+# Ollama di Docker
+docker compose --profile llm up -d --build
+docker compose exec ollama ollama pull qwen2.5:7b
+```
+
+Atau pakai Ollama yang terpasang di PC dengan mengisi `DOCKER_OLLAMA_URL=http://host.docker.internal:11434` di `.env`.
+
+## n8n (opsional)
+
+n8n hanya untuk penjadwalan otomatis; tanpa Docker, `buat_excel` atau `python -m edge_sim daily` memakai alur yang sama. Sejak n8n 3.0, [instalasi sendiri harus berbasis Docker](https://docs.n8n.io/changelog/v30-breaking-changes).
+
+1. Buka `http://localhost:5678` dan buat akun pemilik.
+2. **Import from File**: `n8n/workflows/daily_cron.json` dan `n8n/workflows/manual_webhook.json`. Alternatif lewat terminal:
+   ```bash
+   docker compose exec n8n n8n import:workflow --separate --input=/workflows
+   ```
+3. **Publish** (aktifkan) kedua workflow.
+4. Jalankan workflow harian sekali secara manual agar riwayat laga termuat.
+
+| Workflow | Kapan | Yang dilakukan |
+|---|---|---|
+| Harian | 09.00 WIB | Muat data, cek skor, berita, keputusan (dicatat), Excel ke `data/picks` |
+| Closing odds (dalam workflow harian) | Tiap 30 menit | Memanggil penyedia odds hanya bila ada taruhan pending yang mulai dalam 90 menit; tidak otomatis untuk liga tanpa penyedia |
+| Manual (webhook) | Saat dipanggil | Cek skor, berita, keputusan (dicatat), tanpa muat data; balasannya file Excel |
+
+Memanggil webhook (URL ini aktif setelah workflow di-publish):
+
+```powershell
+curl.exe -X POST http://localhost:5678/webhook/edge-sim-run -o daftar.xlsx
+```
+
+Di Linux gunakan `curl` sebagai pengganti `curl.exe`.
 
 ## MCP server (stdio)
 
@@ -206,15 +276,17 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`.
+Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 135 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 
 | Gejala | Solusi |
 |---|---|
+| Penyiapan pertama gagal, lalu skrip terus galat | Hapus folder `.venv`, perbaiki penyebabnya (internet, versi Python), jalankan lagi |
+| Docker menolak start: `isi POSTGRES_PASSWORD di .env` | Isi variabel itu di `.env` |
 | `No module named edge_sim` | Pasang paket (`pip install -e .`) atau set `PYTHONPATH=src` |
 | `config.yaml` tidak ditemukan | Jalankan dari folder proyek atau set `EDGE_SIM_HOME` |
-| Excel kosong | Lihat lembar `Dilewati`; muat data liga dan isi `Isi Odds` |
+| Excel kosong | Muat data liga, isi `Isi Odds`, lihat lembar `Dilewati`; bisa juga belum ada laga dalam 2 hari (`--days 7`) |
 | "Odds tidak wajar" | Periksa angka desimal (mis. 1.85) dan urutan tuan rumah/seri/tamu |
 | "Laga sudah dimulai" | Odds keputusan hanya bisa diisi sebelum kickoff |
 | NBA tanpa data | Isi `BALLDONTLIE_API_KEY` atau impor CSV |
@@ -231,10 +303,9 @@ Log ada di folder `logs/`.
 Jangan anggap hal berikut sudah terbukti bekerja:
 
 - Panggilan nyata dengan API key (The Odds API, balldontlie, Apify).
-- LLM nyata (Ollama maupun API kompatibel OpenAI).
-- Postgres.
-- Instalasi dan pemakaian di Linux.
-- Docker dan n8n.
+- LLM nyata: Ollama di PC ini maupun API kompatibel OpenAI.
+- Docker, n8n, dan Postgres di PC ini.
+- Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
 - Penjadwalan Task Scheduler/cron dan klien MCP pihak ketiga.
 - Satu siklus paper trading penuh pada laga nyata (dari odds sampai skor dan CLV).
 - Keuntungan model pada uang sungguhan. Tidak ada bukti edge.

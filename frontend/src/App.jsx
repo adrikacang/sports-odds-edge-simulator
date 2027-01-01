@@ -82,7 +82,7 @@ export default function App() {
   return (
     <>
       <button type="button" className="skip" onClick={() => main.current.focus()}>Lompat ke konten</button>
-      <p className="mode-banner"><strong>MODE SIMULASI:</strong> modal virtual, tidak ada taruhan yang dipasang ke bandar mana pun</p>
+      <p className="mode-banner"><strong>MODE SIMULASI:</strong> modal virtual, tidak ada taruhan yang dipasang ke bandar mana pun. Pada uji data nyata (EPL 2005–2015, NBA 2011–2022) model bawaan rugi (ROI −14,6% dan −6,7%).</p>
       <header className="top">
         <h1>Sports Odds Edge Simulator</h1>
         <nav aria-label="Halaman">

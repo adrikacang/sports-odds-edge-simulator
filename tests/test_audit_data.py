@@ -38,7 +38,6 @@ def test_bet_is_not_settled_with_previous_days_score(tmp_path, monkeypatch):
 def test_rescheduled_fixture_leaves_no_ghost(tmp_path, monkeypatch):
     settings = make_settings(tmp_path, monkeypatch)
     cfg = settings.leagues["EPL"]
-    cfg.datasets = None
     cfg.openfootball = None
     kickoff = [NOW + timedelta(days=5)]
 
@@ -66,7 +65,9 @@ def test_result_recorded_during_refresh_is_not_lost(tmp_path, monkeypatch):
 
     def fetch(url, **kwargs):  # pengguna memasukkan skor saat unduhan masih berjalan
         store.record_result(manual)
-        return Reply("Date,HomeTeam,AwayTeam,FTHG,FTAG\n2026-08-20,Leeds,Everton,1,0\n")
+        return Reply(json.dumps({"matches": [
+            {"date": "2026-08-20", "time": "15:00", "team1": "Leeds United FC", "team2": "Everton FC",
+             "score": {"ft": [1, 0]}}]}))
 
     store = HistoryStore(settings, fetch=fetch, now=lambda: NOW, sleep=lambda s: None)
     data = store.refresh("EPL")

@@ -15,8 +15,8 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.worksheet.worksheet import Worksheet
 
 PICKS_SHEET, ODDS_SHEET, SKIPPED_SHEET = "Pilihan", "Isi Odds", "Dilewati"
-DISCLAIMER = ("SIMULASI: semua jumlah memakai modal virtual. Model belum terbukti punya edge, "
-              "jadi ini bukan saran untuk bertaruh uang asli.")
+DISCLAIMER = ("SIMULASI modal virtual. Pada uji data nyata (EPL 2005-2015, NBA 2011-2022) model bawaan RUGI "
+              "(ROI -14,6% dan -6,7%) dan kalah akurat dari odds pasar. Jangan dipakai bertaruh uang asli.")
 RUPIAH = '"Rp"#,##0;[Red]-"Rp"#,##0;"Rp"0'
 
 _HEAD_FILL = PatternFill("solid", fgColor="1F5F66")
@@ -71,12 +71,13 @@ def selection_label(selection: str, home: str, away: str) -> str:
 
 def _picks_sheet(sheet: Worksheet, picks: list[dict], info: dict, tz: ZoneInfo) -> None:
     header = _title(sheet, "Daftar taruhan virtual (simulasi)", [
-        *([info["note"]] if info.get("note") else []),
         DISCLAIMER,
+        *([info["note"]] if info.get("note") else []),
         f"Dibuat {_local(info['generated_at'], tz):%d-%m-%Y %H:%M} WIB · bankroll virtual "
         f"Rp{info['bankroll']:,.0f}".replace(",", "."),
         "Batas: maksimum 2% bankroll per taruhan, 6% per hari, stop-loss harian 5%.",
     ])
+    sheet["A2"].font = Font(name="Calibri", size=11, bold=True, color="9C0006")  # hasil uji data nyata
     columns = [("No", 5), ("Kickoff (WIB)", 17), ("Liga", 9), ("Tim yang dipilih", 28),
                ("Jumlah virtual (Rp)", 16), ("Pertandingan", 40), ("Odds", 7), ("Untung bila menang", 16),
                ("Peluang model", 10), ("Edge", 8), ("Status", 11), ("Alasan", 70)]

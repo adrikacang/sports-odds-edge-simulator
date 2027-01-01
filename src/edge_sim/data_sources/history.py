@@ -1,7 +1,7 @@
 """Riwayat hasil dan jadwal per liga, disimpan di data/history/<LIGA>.json.
 
 Sumber (semua gratis dan resmi/terbuka):
-- EPL : GitHub datasets/football-datasets (musim lalu) + API Fantasy Premier League (jadwal & skor musim ini)
+- EPL : openfootball/football.json (musim lalu, CC0) + API Fantasy Premier League (musim ini, cadangan openfootball)
 - ISL : TheSportsDB (kunci publik gratis "123", dibatasi 30 permintaan/menit)
 - NBA : balldontlie (butuh BALLDONTLIE_API_KEY gratis, 5 permintaan/menit)
 - Semua: data/history/<LIGA>.csv opsional (date,home_team,away_team,home_score,away_score) untuk impor manual.
@@ -31,7 +31,6 @@ from .http import Fetch, SourceError, http_fetch
 
 log = get_logger("data.history")
 
-DATASETS_URL = "https://raw.githubusercontent.com/datasets/football-datasets/main/datasets/{name}/season-{season}.csv"
 FPL_FIXTURES_URL = "https://fantasy.premierleague.com/api/fixtures/"
 FPL_BOOTSTRAP_URL = "https://fantasy.premierleague.com/api/bootstrap-static/"
 OPENFOOTBALL_URL = "https://raw.githubusercontent.com/openfootball/football.json/master/{season}/{file}.json"
@@ -156,13 +155,15 @@ class HistoryStore:
         notes: list[str] = []
         groups: list[list[Match]] = []
         windows: list[tuple[datetime, datetime]] = []  # rentang jadwal yang diambil lengkap (basket)
-        if cfg.datasets:
-            groups.append(self._datasets(league, cfg, errors))
-        if cfg.fpl:
-            current = self._fpl(league, cfg, errors)
-            if not current and cfg.openfootball:
-                current = self._openfootball(league, cfg, errors)
-            groups.append(current)
+        current = season_start_year(cfg.sport, self.now())
+        if cfg.openfootball:  # musim yang sudah selesai
+            groups.append([m for year in cfg.history_seasons if year < current
+                           for m in self._openfootball(league, cfg, year, errors)])
+        if cfg.fpl or cfg.openfootball:  # musim berjalan: FPL resmi, cadangan openfootball
+            season = self._fpl(league, cfg, errors) if cfg.fpl else []
+            if not season and cfg.openfootball:
+                season = self._openfootball(league, cfg, current, errors)
+            groups.append(season)
         elif cfg.thesportsdb_id and cfg.sport is Sport.SOCCER:
             groups.append(self._thesportsdb(league, cfg, old.matches, errors))
         if cfg.balldontlie:
@@ -224,29 +225,6 @@ class HistoryStore:
                         errors.append(message)
                     return None
 
-    def _datasets(self, league: str, cfg: LeagueCfg, errors: list[str]) -> list[Match]:
-        matches: list[Match] = []
-        current = season_start_year(cfg.sport, self.now())
-        for year in cfg.history_seasons:
-            season = f"{year % 100:02d}{(year + 1) % 100:02d}"
-            cache = self.folder / "cache" / f"{league}-{season}.csv"
-            if year < current and cache.is_file():  # musim selesai: cukup sekali unduh
-                text = cache.read_text(encoding="utf-8")
-            else:
-                text = self._get(DATASETS_URL.format(name=cfg.datasets, season=season), errors)
-                if text is None:
-                    continue
-                cache.parent.mkdir(parents=True, exist_ok=True)
-                cache.write_text(text, encoding="utf-8")
-            for row in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))):
-                try:
-                    day = datetime.fromisoformat(row["Date"]).replace(hour=15, tzinfo=timezone.utc)
-                    matches.append(make_match(league, cfg.sport, day, row["HomeTeam"], row["AwayTeam"],
-                                              _int(row["FTHG"]), _int(row["FTAG"])))
-                except (KeyError, ValueError):
-                    continue
-        return matches
-
     def _fpl(self, league: str, cfg: LeagueCfg, errors: list[str]) -> list[Match]:
         boot = self._get(FPL_BOOTSTRAP_URL, errors)
         fixtures = self._get(FPL_FIXTURES_URL, errors) if boot else None
@@ -270,21 +248,37 @@ class HistoryStore:
             errors.append(f"format data FPL berubah: {exc}")
             return []
 
-    def _openfootball(self, league: str, cfg: LeagueCfg, errors: list[str]) -> list[Match]:
-        year = season_start_year(cfg.sport, self.now())
-        url = OPENFOOTBALL_URL.format(season=f"{year}-{(year + 1) % 100:02d}", file=cfg.openfootball)
-        text = self._get(url, errors)
-        if not text:
+    def _openfootball(self, league: str, cfg: LeagueCfg, year: int, errors: list[str]) -> list[Match]:
+        season = f"{year}-{(year + 1) % 100:02d}"
+        cache = self.folder / "cache" / f"{league}-{season}-openfootball.json"
+        if cache.is_file():
+            text = cache.read_text(encoding="utf-8")
+        else:
+            text = self._get(OPENFOOTBALL_URL.format(season=season, file=cfg.openfootball), errors)
+            if not text:
+                return []
+        try:
+            items = json.loads(text)["matches"]
+        except (ValueError, KeyError, TypeError) as exc:
+            errors.append(f"format data openfootball {season} berubah: {exc}")
             return []
         london = ZoneInfo("Europe/London")  # waktu di openfootball adalah waktu setempat
-        matches = []
-        for item in json.loads(text).get("matches", []):
+        matches, complete = [], True
+        for item in items:
             try:
                 local = datetime.fromisoformat(f"{item['date']}T{item.get('time') or '15:00'}").replace(tzinfo=london)
-                score = (item.get("score") or {}).get("ft") or [None, None]
-                matches.append(make_match(league, cfg.sport, local, item["team1"], item["team2"], *score))
+                score = item.get("score") or [None, None]  # 0-0 ditulis [0, 0], lainnya {"ft": [...]}
+                if isinstance(score, dict):
+                    score = score.get("ft") or [None, None]
+                match = make_match(league, cfg.sport, local, item["team1"], item["team2"], *score)
             except (KeyError, ValueError, TypeError):
                 continue
+            complete = complete and match.finished
+            matches.append(match)
+        # Musim yang sudah selesai dan lengkap cukup diunduh sekali.
+        if matches and complete and year < season_start_year(cfg.sport, self.now()) and not cache.is_file():
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(text, encoding="utf-8")
         return matches
 
     def _thesportsdb(self, league: str, cfg: LeagueCfg, known: list[Match], errors: list[str]) -> list[Match]:

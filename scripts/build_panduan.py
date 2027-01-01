@@ -241,7 +241,7 @@ def build(out: Path, work: Path) -> None:
           "Angka desimal ditulis dengan titik, sama seperti di aplikasi.", "Baca dulu.")
     doc.p("Dataset bawaan di data/sample bersifat sintetis: tim fiktif, dan kekuatan tim, dampak cedera, serta perilaku "
           "pasar ditentukan generatornya sendiri. Hasil pada data itu berguna untuk memahami mekanisme, tetapi BUKAN "
-          "bukti adanya edge di pasar nyata.", "Penting.")
+          "bukti adanya edge di pasar nyata. Uji pada data nyata (bagian 15) menunjukkan model ini rugi.", "Penting.")
     toc = d.add_paragraph()
     toc.add_run("Daftar isi").bold = True
     toc.paragraph_format.keep_with_next = True
@@ -594,10 +594,28 @@ def build(out: Path, work: Path) -> None:
         cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
         cap.add_run(caption)
 
-    # 15
-    doc.h1("15. Batasan dan latihan")
+    # 15 (angka dari docs/validasi-data-asli.md: backtest dan scripts/analyze_historical_odds.py)
+    doc.h1("15. Hasil uji pada data nyata")
+    doc.p("Backtest walk-forward dengan parameter bawaan pada odds penutupan (closing) sungguhan: EPL 2005-2015 "
+          "(3.516 laga, sumber Beat The Bookie, CC BY-SA 4.0) dan NBA 2011-2022 (13.819 laga). Brier lebih kecil "
+          "berarti peluang lebih akurat.", keep=True)
+    doc.table(["Data dan model", "ROI", "Brier model", "Brier closing"],
+              [["EPL, Poisson (bawaan)", "-14.6%", "0.575", "0.563"],
+               ["EPL, Elo", "-22.1%", "0.581", "0.563"],
+               ["EPL, logistik", "-16.1%", "0.585", "0.563"],
+               ["NBA, Elo (bawaan)", "-6.7%", "0.431", "0.409"],
+               ["NBA, logistik", "-7.9%", "0.428", "0.409"]],
+              [6.0, 2.4, 2.8, 2.8],
+              note="Keterbatasan: hanya odds closing, data berakhir 2022, Super League Indonesia tidak diuji.")
+    doc.p("Artinya tidak ada bukti edge. Pada laga yang dipilih model, peluang menurut model jauh di atas peluang "
+          "pasar, padahal yang terjadi mendekati pasar (NBA Elo: model 52%, pasar 41%, nyata 41%). Selisih yang "
+          "tampak seperti edge ternyata kesalahan model, dan menaikkan ambang edge tidak memunculkan profit. "
+          "Laporan lengkap: docs/validasi-data-asli.md.", "Kesimpulan.")
+
+    # 16
+    doc.h1("16. Batasan dan latihan")
     doc.bullets([
-        "Belum ada bukti edge pada data nyata; itu hanya bisa diuji lewat paper trading ke depan dengan sampel besar.",
+        "Model rugi pada uji data nyata (bagian 15); paper trading ke depan dipakai untuk belajar, bukan mencari uang.",
         "Bobot berita, ambang, dan parameter model adalah pilihan rancangan, belum dioptimalkan pada data nyata.",
         "Model tidak mengenal susunan pemain, jadwal padat (kecuali hari istirahat di model logistik), atau cuaca.",
     ])

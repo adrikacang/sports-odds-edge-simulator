@@ -498,9 +498,11 @@ class LiveService:
                     odds_needed.append({"match_id": match.match_id, "kickoff": match.kickoff, "league": league,
                                         "sport": match.sport.value, "home": match.home_team,
                                         "away": match.away_team})
+        missing = [data.note or f"Data {league} belum dimuat." for league in self.settings.leagues
+                   if not (data := self.history.load(league)).matches]
         account = self.account()
         return {"rows": rows, "odds_needed": odds_needed, "skipped": skipped, "errors": errors,
-                "info": {"generated_at": now, "bankroll": account["bankroll"]}}
+                "info": {"generated_at": now, "bankroll": account["bankroll"], "note": " ".join(missing) or None}}
 
     def export_picks(self, target, days: float = 2, record: bool = True) -> dict:
         """Tulis daftar pilihan ke `target` (path atau berkas biner)."""

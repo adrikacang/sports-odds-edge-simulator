@@ -1,4 +1,4 @@
-"""Penyamaan nama tim antar sumber data (datasets, openfootball, FPL, The Odds API, TheSportsDB)."""
+"""Penyamaan nama tim antar sumber data (openfootball, FPL, The Odds API, TheSportsDB)."""
 
 from __future__ import annotations
 
