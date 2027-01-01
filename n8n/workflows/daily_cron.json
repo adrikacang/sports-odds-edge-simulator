@@ -262,6 +262,22 @@
         220,
         560
       ]
+    },
+    {
+      "parameters": {
+        "content": "## Yang ini untuk diklik\n**Execute workflow**, lalu pilih **Jalankan sekarang**. Tanpa diklik pun berjalan sendiri pukul 09.00 WIB.\n\nHasilnya ada di http://localhost:8000 dan folder `data/picks`. Semuanya simulasi.",
+        "height": 200,
+        "width": 640,
+        "color": 4
+      },
+      "id": "24b4b4c9-fe16-5d03-b23b-82999b0c168d",
+      "name": "Catatan",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -120
+      ]
     }
   ],
   "connections": {

@@ -1,6 +1,6 @@
 {
   "id": "edgeSimManual001",
-  "name": "Edge Sim - jalankan manual (webhook)",
+  "name": "Edge Sim - webhook untuk program lain (tidak perlu diklik)",
   "nodes": [
     {
       "parameters": {
@@ -212,6 +212,22 @@
       "position": [
         1980,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Yang ini tidak perlu diklik\nWorkflow ini menunggu dipanggil program lain lewat URL, lalu membalas dengan file Excel. Pesan \"Waiting for you to call the Test URL\" berarti menunggu, bukan macet.\n\nUntuk menjalankan dengan klik, buka **Edge Sim - jadwal harian (simulasi)**.",
+        "height": 200,
+        "width": 640,
+        "color": 3
+      },
+      "id": "42a8029d-773e-5e79-8ca1-53af8e81bafd",
+      "name": "Catatan",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        40
       ]
     }
   ],

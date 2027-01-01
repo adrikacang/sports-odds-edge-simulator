@@ -309,7 +309,7 @@ Setelah berkas di `n8n/workflows` diubah, jalankan lagi ketiga perintah itu. n8n
 |---|---|---|
 | Harian | 09.00 WIB, atau kapan saja lewat `Jalankan sekarang` | Langkah 1-9 di bawah |
 | Closing odds (dalam workflow harian) | Tiap 30 menit | Memanggil penyedia odds hanya bila ada taruhan pending yang mulai dalam 90 menit; tidak otomatis untuk liga tanpa penyedia |
-| Manual (webhook) | Saat dipanggil | Langkah 2-8 (tanpa memuat data liga); balasannya file Excel |
+| Webhook untuk program lain | Saat URL-nya dipanggil | Langkah 2-8 (tanpa memuat data liga); balasannya file Excel. Tidak perlu diklik di n8n |
 
 n8n tidak menghitung apa pun. Tiap node hanya memanggil layanan dan meneruskan hasilnya ke node berikutnya. Semua liga di `config.yaml` ikut diproses, jadi menambah liga tidak mengubah workflow.
 
@@ -368,6 +368,7 @@ Di Linux: `.venv/bin/python -m pytest`. Per 1 Januari 2027, 272 test lulus di Wi
 | Galat 429 / pemuatan lama | Batas laju sumber data; tunggu, jangan diulang terus |
 | Port sudah dipakai | `python -m edge_sim web --port 8080` |
 | Host ditolak | Set `EDGE_SIM_ALLOWED_HOSTS` (default `127.0.0.1,localhost,testserver`) |
+| n8n menunggu dengan pesan "Waiting for you to call the Test URL" | Yang dibuka workflow webhook. Untuk menjalankan dengan klik, buka workflow harian dan pilih `Jalankan sekarang` |
 | News Agent gagal menghubungi LLM | Buka `isi_kunci.bat` untuk memakai Perplexity API, atau pastikan Ollama berjalan dan modelnya sudah diunduh, atau `LLM_PROVIDER=none` |
 | "kredit API habis atau belum diisi" | Isi kredit di [halaman penagihan API Perplexity](https://console.perplexity.ai/project/billing), lalu jalankan ulang |
 | Excel tidak bisa disimpan | Tutup file yang sedang terbuka atau pakai `--out` lain |
