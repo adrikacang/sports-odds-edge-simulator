@@ -38,6 +38,7 @@ cd sports-odds-edge-simulator
 | Isi kunci API | `isi_kunci.bat` | `sh isi_kunci.sh` |
 | Dashboard web | `jalankan_web.bat` | `sh jalankan_web.sh` |
 | Penjadwal otomatis n8n (Docker) | `jalankan_n8n.bat` | `sh jalankan_n8n.sh` |
+| [Pindah ke PC lain](#pindah-ke-pc-lain) | `pindah_pc.bat` | `sh pindah_pc.sh` |
 
 Penyiapan (`siapkan.bat` / `siapkan.sh`) dipanggil otomatis: membuat `.venv`, memasang paket, dan menyalin `.env.example` ke `.env`.
 
@@ -375,6 +376,23 @@ curl.exe -X POST http://localhost:5678/webhook/edge-sim-run -o daftar.xlsx
 
 Di Linux gunakan `curl` sebagai pengganti `curl.exe`.
 
+## Pindah ke PC lain
+
+GitHub hanya menyimpan kodenya. Kunci API (`.env`), riwayat laga, dan catatan taruhan (SQLite maupun Postgres di Docker) dipindahkan dengan `pindah_pc`.
+
+1. Di PC lama, dobel-klik `pindah_pc.bat`. Hasilnya `pindahan-edge-sim-<tanggal-jam>.zip` di folder proyek. **Isinya termasuk kunci API**: pindahkan lewat USB, jangan diunggah. Buat tepat sebelum pindah, karena taruhan dan skor setelahnya tidak ikut.
+2. Di PC baru, pasang [Git](https://git-scm.com/downloads), [Python 3.11 atau lebih baru](https://www.python.org/downloads/), dan [Docker Desktop](https://docs.docker.com/get-started/get-docker/) (di Windows, nyalakan juga kedua fitur di bagian [Docker](#docker-opsional)). Lalu:
+
+   ```bash
+   git clone https://github.com/adrikacang/sports-odds-edge-simulator.git
+   ```
+
+3. Seret zip itu ke `pindah_pc.bat` di folder hasil clone (Linux: `sh pindah_pc.sh berkas.zip`). Bila PC itu sudah punya catatan taruhan, Anda ditanya dulu sebelum diganti.
+4. Jalankan `jalankan_n8n.bat` dan buat akun pemilik n8n yang baru. Riwayat eksekusi n8n tidak ikut pindah.
+5. Di PC lama, jalankan `docker compose stop`. Bila keduanya jalan, kuota API terpakai dua kali dan catatannya bercabang.
+
+Tanpa Docker langkahnya sama; lewati Docker Desktop dan langkah 4-5.
+
 ## MCP server (stdio)
 
 ```powershell
@@ -390,7 +408,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 340 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 346 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 

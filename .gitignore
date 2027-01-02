@@ -12,3 +12,5 @@ reports/
 frontend/node_modules/
 # catatan pribadi, hanya di PC
 CATATAN-SESI.md
+# hasil pindah_pc, berisi kunci API
+pindahan-edge-sim-*.zip

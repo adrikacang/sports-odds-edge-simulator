@@ -1,6 +1,7 @@
 .git
 .venv
 .env
+pindahan-edge-sim-*.zip
 **/__pycache__
 **/*.pyc
 **/*.egg-info
