@@ -71,6 +71,18 @@ def test_search_is_only_for_perplexity_and_can_be_switched_off():
     assert llm.make_search(CFG.model_copy(update={"max_searches_per_day": 0})) is None
 
 
+def test_sentiment_question_goes_to_the_decision_model(monkeypatch):
+    answers = {"answers": {"home": {"score": 1}}, "usage": {"input_tokens": 9}}
+    calls = reply(monkeypatch, "post", 200, answers)
+    assert llm.make_decider("model-uji")({"news": []}, {"home": {}}) == answers
+    (call,) = calls
+    assert call["url"] == "https://api.perplexity.ai/v1/decisions"
+    assert call["headers"] == {"Authorization": f"Bearer {KEY}"}
+    assert call["json"] == {"model": "model-uji", "state": {"news": []}, "questions": {"home": {}}}
+    monkeypatch.setenv("PERPLEXITY_API_KEY", "")
+    assert llm.make_decider("model-uji") is None
+
+
 @pytest.mark.parametrize("status, error, message", [
     (401, {"type": "insufficient_quota"}, "kredit API habis"),
     (401, {"type": "invalid_api_key", "message": f"bad key {KEY}"}, "kunci API ditolak"),

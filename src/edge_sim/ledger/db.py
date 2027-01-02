@@ -14,7 +14,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 from sqlalchemy.types import TypeDecorator
 
 from ..common.locks import file_lock
-from ..common.schemas import Decision, Match, NewsSignal, OddsQuote, Sport, to_utc
+from ..common.schemas import Decision, Match, NewsSignal, OddsQuote, Sentiment, Sport, to_utc
 from ..decision.risk import DayState
 from ..odds.margin import fair_probabilities
 
@@ -85,6 +85,16 @@ class NewsRow(Base):
     sources: Mapped[list] = mapped_column(JSON, default=list)
     origin: Mapped[str | None] = mapped_column(String(20), nullable=True)
     as_of: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class SentimentRow(Base):
+    __tablename__ = "sentiment_checks"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    match_id: Mapped[str] = mapped_column(String(200), index=True)
+    home: Mapped[float] = mapped_column(Float)
+    away: Mapped[float] = mapped_column(Float)
+    sources: Mapped[list] = mapped_column(JSON, default=list)
+    as_of: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
 class DecisionRow(Base):
@@ -287,6 +297,19 @@ class Ledger:
                 for r in rows
             ]
 
+    def add_sentiment(self, check: Sentiment) -> None:
+        with self.lock, self.session() as s:
+            s.add(SentimentRow(**check.model_dump()))
+            s.commit()
+
+    def sentiment_for(self, match_id: str) -> Sentiment | None:
+        """Pengecekan terbaru untuk laga ini."""
+        query = select(SentimentRow).where(SentimentRow.match_id == match_id)
+        with self.session() as s:
+            row = s.scalar(query.order_by(SentimentRow.as_of.desc(), SentimentRow.id.desc()))
+            return Sentiment(match_id=row.match_id, home=row.home, away=row.away, sources=row.sources or [],
+                             as_of=row.as_of) if row else None
+
     # ---------- keputusan ----------
     @staticmethod
     def decision_row(account_id: int, d: Decision, sport: Sport, decided_at: datetime) -> DecisionRow:
@@ -304,12 +327,15 @@ class Ledger:
             s.add_all(rows)
             s.commit()
 
-    def decisions(self, account_id: int, action: str | None = None, status: str | None = None) -> list[DecisionRow]:
+    def decisions(self, account_id: int, action: str | None = None, status: str | None = None,
+                  reason_code: str | None = None) -> list[DecisionRow]:
         query = select(DecisionRow).where(DecisionRow.account_id == account_id)
         if action:
             query = query.where(DecisionRow.action == action)
         if status:
             query = query.where(DecisionRow.status == status)
+        if reason_code:
+            query = query.where(DecisionRow.reason_code == reason_code)
         with self.session() as s:
             return list(s.scalars(query.order_by(DecisionRow.decided_at, DecisionRow.id)))
 

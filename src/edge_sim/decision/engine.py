@@ -14,6 +14,7 @@ from .risk import DayState, size_stake, sizing_base
 log = get_logger("decision")
 
 MANUAL = "manual"  # reason_code taruhan pilihan pengguna
+SENTIMENT = "sentiment"  # reason_code laga yang ditolak validasi terakhir
 
 
 def _pct(value: float, digits: int = 1) -> str:
@@ -24,9 +25,18 @@ def _amount(value: float) -> str:
     return f"{value:,.0f}".replace(",", ".")
 
 
+def news_against(pick: Candidate) -> float:
+    """Seberapa jauh berita tim pilihan kita lebih buruk daripada berita lawannya. Negatif: berita mendukung."""
+    lead = pick.sentiment.home - pick.sentiment.away
+    return lead if pick.selection == "away" else -lead
+
+
 class DecisionEngine:
-    def __init__(self, risk: RiskCfg):
+    """`max_news_gap`: batas validasi sentimen (None = tidak dipakai). Aturan ini hanya bisa menolak taruhan."""
+
+    def __init__(self, risk: RiskCfg, max_news_gap: float | None = None):
         self.risk = risk
+        self.max_news_gap = max_news_gap
 
     def decide(
         self,
@@ -174,6 +184,14 @@ class DecisionEngine:
             return result("skip", "stake", f"jumlah hitungan {_amount(share * sizing_base(day, equity))} di bawah "
                                            f"minimum {_amount(self.risk.min_stake)} per taruhan")
 
+        # Pilihan seri tidak memihak tim mana pun, jadi tidak dinilai (ujinya di docs/validasi-data-asli.md).
+        gated = self.max_news_gap is not None and best.selection != "draw"
+        mood = best.sentiment if gated else None
+        news = "" if mood is None else (f"sentimen berita {best.home_team} {mood.home:+.1f}, {best.away_team} "
+                                        f"{mood.away:+.1f}" if mood.sources else "tidak ada berita untuk dinilai")
+        if mood and news_against(best) >= self.max_news_gap - 1e-9:
+            return result("skip", SENTIMENT, f"berita berlawanan dengan pilihan ini: {news} (skala -2 sampai +2)")
+
         full = kelly_fraction(best.p_model, best.odds)
         used = stake_fraction(best.p_model, best.odds, self.risk.kelly_fraction, self.risk.max_stake_pct)
         scaled = full * self.risk.kelly_fraction
@@ -188,4 +206,6 @@ class DecisionEngine:
             notes.append(f"berita menggeser peluang tuan rumah {best.news_shift * 100:+.1f} poin persen")
         if day.remaining_exposure(self.risk) < used * day.start_bankroll:
             notes.append("stake dipangkas oleh batas eksposur harian")
+        if gated:
+            notes.append(news or "sentimen berita belum dicek")
         return result("bet", "ok", "; ".join(notes), stake)

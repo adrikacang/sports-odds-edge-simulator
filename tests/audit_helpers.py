@@ -19,8 +19,6 @@ def no_network(url, **kwargs):
 
 
 def make_settings(tmp_path, monkeypatch):
-    for name in ("ODDS_API_KEY", "APIFY_TOKEN", "BALLDONTLIE_API_KEY", "THESPORTSDB_KEY"):
-        monkeypatch.delenv(name, raising=False)
     settings = load_settings(ROOT / "config.yaml")
     settings.app.data_dir = str(tmp_path / "data")
     # Modal di config.yaml boleh diganti pengguna; angka di test tetap.

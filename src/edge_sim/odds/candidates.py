@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Iterable
 
 from ..common.config import Settings
-from ..common.schemas import Candidate, Match, NewsSignal, OddsQuote
+from ..common.schemas import Candidate, Match, NewsSignal, OddsQuote, Sentiment
 from ..models.base import Prediction, model_confidence
 from .margin import fair_probabilities
 from .news_adjust import adjust_for_news
@@ -20,6 +20,7 @@ def build_candidates(
     before: datetime | None,
     settings: Settings,
     model_name: str,
+    sentiment: Sentiment | None = None,
 ) -> tuple[list[Candidate], dict[str, float], dict[str, float], float]:
     """Return (kandidat, p_model_akhir, p_pasar, pergeseran_berita)."""
     prices = quote.prices(match.sport)
@@ -41,6 +42,7 @@ def build_candidates(
             p_market=market[selection],
             confidence=confidence,
             news_shift=shift,
+            sentiment=sentiment,
             model=model_name,
         )
         for selection in match.sport.selections

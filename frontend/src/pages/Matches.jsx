@@ -20,6 +20,29 @@ function Source({ source, index }) {
   return <a href={url.href} target="_blank" rel="noopener noreferrer">{url.hostname} [{index + 1}]</a>;
 }
 
+const Sources = ({ items }) => (items || []).length > 0 && (
+  <div>Sumber: {items.map((src, i) => <span key={i}>{i ? ', ' : ''}<Source source={src} index={i} /></span>)}</div>
+);
+
+/* Validasi terakhir sebelum taruhan model dicatat. Nilainya dibanding kondisi tim itu sendiri biasanya. */
+function Sentiment({ match }) {
+  const mood = match.sentiment;
+  if (!mood) return null;
+  const score = (v) => `${v > 0 ? '+' : ''}${dec1(v)}`;
+  return (
+    <div className="news">
+      <h4>Sentimen berita · per {dateTime(mood.as_of)}</h4>
+      {(mood.sources || []).length ? (
+        <p>
+          <strong>{match.home}</strong> {score(mood.home)}, <strong>{match.away}</strong> {score(mood.away)}{' '}
+          <span className="muted">(-2 jauh lebih lemah dari biasanya, +2 jauh lebih kuat)</span>
+        </p>
+      ) : <p className="muted">Tidak ada berita untuk dinilai, jadi dianggap netral.</p>}
+      <Sources items={mood.sources} />
+    </div>
+  );
+}
+
 function News({ match }) {
   const items = match.news || [];
   return (
@@ -32,9 +55,7 @@ function News({ match }) {
               <strong>{n.team}</strong>: {(n.absent_players || []).length ? `absen ${n.absent_players.join(', ')}` : 'tidak ada pemain absen tercatat'}
               {` · dampak ${dec1(n.impact)} · keyakinan ${pct(n.confidence)}`}
               {n.as_of ? ` · per ${dateTime(n.as_of)}` : ''}
-              {(n.sources || []).length > 0 && (
-                <div>Sumber: {n.sources.map((src, j) => <span key={j}>{j ? ', ' : ''}<Source source={src} index={j} /></span>)}</div>
-              )}
+              <Sources items={n.sources} />
             </li>
           ))}
         </ul>
@@ -150,12 +171,13 @@ function MatchCard({ match, draft, onDraft, onSaved, pick, onPick, risk }) {
         </Notice>
       ) : <p className="muted">Evaluasi muncul setelah odds tersedia.</p>)}
       <News match={match} />
+      <Sentiment match={match} />
     </article>
   );
 }
 
 /* Hasil pemasangan, tampil di bilah bawah tempat tombolnya diklik. */
-function PlaceResult({ decisions }) {
+function PlaceResult({ decisions, errors }) {
   const placed = decisions.filter((d) => d.action === 'bet');
   const refused = decisions.filter((d) => d.action !== 'bet');
   return (
@@ -169,6 +191,7 @@ function PlaceResult({ decisions }) {
           <List items={refused.map((d) => `${d.home_team} vs ${d.away_team}: ${d.alasan}`)} />
         </>
       )}
+      {errors.length > 0 && <List items={errors} />}
     </>
   );
 }
@@ -182,6 +205,7 @@ export default function Matches({ status, setStatus, account, applyAccount, acti
   const [drafts, setDrafts] = useState({});
   const [message, setMessage] = useState(null);
   const [decisions, setDecisions] = useState(null);
+  const [placeErrors, setPlaceErrors] = useState([]);
   const task = useTask();
   const placing = useTask();
   const seq = useRef(0);
@@ -213,6 +237,7 @@ export default function Matches({ status, setStatus, account, applyAccount, acti
   const info = leagues.find((l) => l.key === league);
   const history = (info && info.history) || {};
   const news = status.news || {};
+  const gate = status.sentiment || {};
   const busy = task.busy || placing.busy;
   const chosen = matches.filter((m) => picks[m.match_id] && m.odds && !m.bet)
     .map((match) => ({ match, ...picks[match.match_id], ...readPick(match, picks[match.match_id], risk) }));
@@ -265,7 +290,7 @@ export default function Matches({ status, setStatus, account, applyAccount, acti
       const notes = res.notes || [];
       setMessage(
         <Notice level={errors.length ? 'warning' : 'good'}>
-          <p>Berita selesai: {count(res.signals)} sinyal, {count(res.searches)} pencarian, {count(res.llm_calls)} panggilan model, ±{count(res.tokens_estimated)} token, {count(res.skipped_low_edge)} laga dilewati filter hemat token.</p>
+          <p>Berita selesai: {count(res.signals)} sinyal, {count(res.searches)} pencarian, {count(res.llm_calls)} panggilan model, ±{count(res.tokens_estimated)} token, {count(res.sentiment_checks)} laga dicek sentimennya, {count(res.skipped_low_edge)} laga dilewati filter hemat token.</p>
           {errors.length > 0 && <List items={errors} />}
           {notes.length > 0 && <><h4>Dilewati filter hemat token</h4><List items={notes} /></>}
         </Notice>,
@@ -277,13 +302,15 @@ export default function Matches({ status, setStatus, account, applyAccount, acti
     const empty = chosen.find((c) => !(Number(c.stake) > 0));
     setDecisions(null);
     if (empty) { placing.fail(`Isi jumlah untuk ${empty.match.home} vs ${empty.match.away}.`); return; }
-    placing.run('Mencatat taruhan virtual…', async () => {
+    const label = chosen.some((c) => c.followsModel) && gate.enabled ? 'Mengecek berita, lalu mencatat taruhan virtual…' : 'Mencatat taruhan virtual…';
+    placing.run(label, async () => {
       const res = await api('/api/bets', {
         match_ids: chosen.filter((c) => c.followsModel).map((c) => c.match.match_id),
         manual: chosen.filter((c) => !c.followsModel)
           .map((c) => ({ match_id: c.match.match_id, selection: c.selection, stake: Number(c.stake) })),
       });
       setDecisions(res.decisions || []);
+      setPlaceErrors(res.errors || []);
       applyAccount(res.account);
       await load();  // pilihan yang tercatat ikut hilang; yang ditolak tetap bisa diperbaiki
     });
@@ -307,7 +334,8 @@ export default function Matches({ status, setStatus, account, applyAccount, acti
           <p className="muted">
             Riwayat: {count(history.matches)} laga{history.updated_at ? `, diperbarui ${dateTime(history.updated_at)}` : ''}. {history.note}{' '}
             {info && (info.odds_source === 'manual' ? 'Odds diisi manual.' : 'Odds dari The Odds API, bisa diisi manual.')}{' '}
-            {news.enabled === false ? 'Agen berita dinonaktifkan.' : !news.available ? `Model berita tidak tersedia: ${news.detail || 'tidak diketahui'}.` : ''}
+            {news.enabled === false ? 'Agen berita dinonaktifkan.' : !news.available ? `Model berita tidak tersedia: ${news.detail || 'tidak diketahui'}.` : ''}{' '}
+            {gate.enabled && gate.available ? 'Sentimen berita dicek terakhir, saat saran model dipasang atau saat "Cari berita" ditekan. Pilihan manual tidak ikut disaring.' : ''}
           </p>
         </div>
       )}
@@ -337,7 +365,7 @@ export default function Matches({ status, setStatus, account, applyAccount, acti
       {(decisions || matches.some((m) => !m.bet)) && (
         <div className="placebar">
           <div className="placebar-text" aria-live="polite">
-            {decisions ? <PlaceResult decisions={decisions} /> : !placing.busy && !placing.error && (
+            {decisions ? <PlaceResult decisions={decisions} errors={placeErrors} /> : !placing.busy && !placing.error && (
               <p>
                 {chosen.length ? `${chosen.length} laga dipilih, total ${money(chosen.reduce((sum, c) => sum + Number(c.stake), 0))}.` : 'Centang hasil di kartu laga untuk memilih.'}
                 {isNum(room) && <span className="muted"> Sisa batas hari ini {money(room)}.</span>}

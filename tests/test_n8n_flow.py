@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from itertools import permutations
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from audit_helpers import NOW, make_service
 from edge_sim.__main__ import _daily
-from edge_sim.common.schemas import NewsSignal, Sport
+from edge_sim.common.schemas import NewsSignal, Sentiment, Sport
 from edge_sim.data_sources.history import LeagueData, make_match
 from edge_sim.decision import api as decision_api
 from edge_sim.news import api as news_api
@@ -25,12 +26,30 @@ MATCH = make_match("LALIGA", Sport.SOCCER, NOW + timedelta(hours=14), "Real Madr
 
 
 class FakeHarness:
-    """Pengganti LLM: satu sinyal berita per laga."""
+    """Pengganti LLM: satu sinyal berita per laga, dan sentimen yang bisa diatur."""
+
+    sentiment = (0.5, 0.0)
 
     def get_match_signals(self, match, force=False):
         return NewsRunResult(llm_calls=1, signals=[NewsSignal(
             match_id=match.match_id, team=match.home_team, absent_players=["Pemain A"], impact=-1, confidence=0.8,
             sources=["https://contoh.test/berita"], as_of=NOW)])
+
+    def get_sentiment(self, match):
+        home, away = self.sentiment
+        return Sentiment(match_id=match.match_id, home=home, away=away, sources=["https://contoh.test/a"], as_of=NOW)
+
+
+class BrokenSentiment:
+    """Odds Service yang gagal hanya pada langkah validasi sentimen."""
+
+    def __init__(self, client):
+        self.client = client
+
+    def request(self, method, url, **kwargs):
+        if url.startswith("/sentiment"):
+            return httpx.Response(500, text="rusak")
+        return self.client.request(method, url, **kwargs)
 
 
 def history():
@@ -51,6 +70,7 @@ def clients(tmp_path, monkeypatch):
     odds, decision = (make_service(tmp_path, monkeypatch, [NOW]) for _ in range(2))
     odds.history.save(LeagueData(league="LALIGA", matches=[*history(), MATCH]))
     odds.history.sleep = lambda seconds: None  # jeda sopan ke TheSportsDB tidak perlu di test
+    odds._harness = FakeHarness()
     monkeypatch.setitem(news_api.app.dependency_overrides, news_api.get_harness, FakeHarness)
     return {"odds:8001": TestClient(odds_api.create_app(odds)),
             "decision:8002": TestClient(decision_api.create_app(decision)),
@@ -62,7 +82,8 @@ def test_daily_flow_records_a_virtual_bet_and_writes_excel(clients, tmp_path):
     service.set_odds(MATCH.match_id, 2.0, 3.6, 3.9)
     trail, result = run_workflow(FLOWS / "daily_cron.json", "Jadwal harian 09.00", clients)
     assert trail == ["Jadwal harian 09.00", "Tunggu layanan siap", "Muat data liga", "Cek skor", "Target berita",
-                     "Ada target berita?", "News Agent", "Simpan sinyal berita", "Kandidat", "Keputusan", "Buat Excel"]
+                     "Ada target berita?", "News Agent", "Simpan sinyal berita", "Kandidat", "Validasi sentimen",
+                     "Keputusan", "Buat Excel"]
     bet, = service.account()["bets"]
     assert (bet["home"], bet["selection"], bet["status"]) == ("Real Madrid", "home", "pending")
     assert bet["stake"] == 200_000, "maksimum 2% dari bankroll"
@@ -73,6 +94,27 @@ def test_daily_flow_records_a_virtual_bet_and_writes_excel(clients, tmp_path):
     manual, _ = run_workflow(FLOWS / "daily_cron.json", "Jalankan sekarang", clients)
     assert manual[1:] == trail[2:], "sama, tanpa menunggu"
     assert len(service.account()["bets"]) == 1
+
+
+def test_bad_news_stops_the_bet_at_the_last_step(clients, monkeypatch):
+    service = clients["service"]
+    service.set_odds(MATCH.match_id, 2.0, 3.6, 3.9)
+    monkeypatch.setattr(FakeHarness, "sentiment", (-1.2, 0.4))
+    run_workflow(FLOWS / "daily_cron.json", "Jadwal harian 09.00", clients)
+    account = service.account()
+    assert account["bets"] == [] and account["summary"]["vetoed"]["n_bets"] == 1
+    view = service.view(MATCH)
+    assert view["sentiment"]["home"] == -1.2 and view["evaluation"]["action"] == "skip"
+    assert "Real Madrid -1.2, Elche +0.4" in view["evaluation"]["alasan"]
+
+
+def test_bets_continue_when_the_sentiment_step_fails(clients):
+    clients["service"].set_odds(MATCH.match_id, 2.0, 3.6, 3.9)
+    trail, _ = run_workflow(FLOWS / "daily_cron.json", "Jadwal harian 09.00",
+                            {**clients, "odds:8001": BrokenSentiment(clients["odds:8001"])})
+    assert "Validasi sentimen" in trail
+    bet, = clients["service"].account()["bets"]
+    assert "belum dicek" in bet["alasan"]
 
 
 def test_daily_command_places_the_same_bet_without_n8n(clients, tmp_path, monkeypatch):
@@ -95,7 +137,7 @@ def test_daily_command_places_the_same_bet_without_n8n(clients, tmp_path, monkey
 def test_daily_flow_without_odds_skips_news_and_places_nothing(clients):
     trail, result = run_workflow(FLOWS / "daily_cron.json", "Jadwal harian 09.00", clients)
     assert "News Agent" not in trail, "tanpa odds tidak ada token yang dipakai"
-    assert trail[-3:] == ["Kandidat", "Keputusan", "Buat Excel"]
+    assert trail[-4:] == ["Kandidat", "Validasi sentimen", "Keputusan", "Buat Excel"]
     assert result["picks"] == 0 and result["odds_needed"] == 1
     assert clients["service"].account()["bets"] == []
 

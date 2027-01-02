@@ -165,3 +165,11 @@ news:
   fetch_articles: false        # true: baca halaman artikel (patuh robots.txt), lebih boros token
   llm_when_structured: false   # false: jika data cedera terstruktur ada, LLM tidak dipanggil
   user_agent: "edge-sim-research/0.1 (riset simulasi pribadi)"
+
+# Validasi terakhir: berita dinilai -2 sampai +2 per tim, hanya untuk laga yang sudah lolos semua saringan lain.
+# Hanya bisa menolak taruhan model; peluang, edge, dan jumlahnya tidak pernah diubah. Butuh PERPLEXITY_API_KEY.
+sentiment:
+  enabled: true
+  model: pplx-decider-v1.3
+  max_gap: 1.0                 # tolak bila berita pilihan kita lebih buruk dari lawannya sebesar ini atau lebih
+  max_checks_per_day: 30       # sekitar $0,001 per laga; nilainya dipakai ulang selama news.cache_hours

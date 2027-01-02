@@ -1,6 +1,7 @@
 """Nyalakan semua layanan Docker, lalu pasang dan aktifkan kedua workflow n8n.
 
-Dipanggil jalankan_n8n.bat / jalankan_n8n.sh. Aman dijalankan berulang: workflow yang sudah ada tidak ditimpa.
+Dipanggil jalankan_n8n.bat / jalankan_n8n.sh. Aman dijalankan berulang: workflow yang sudah ada hanya diganti dengan
+versi baru bila Anda menyetujuinya.
 """
 
 from __future__ import annotations
@@ -139,19 +140,34 @@ def n8n(*args: str) -> str:
     return done.stdout
 
 
+def steps(flow: dict) -> tuple:
+    """Isi workflow tanpa letak node di kanvas."""
+    return [{k: v for k, v in node.items() if k != "position"} for node in flow["nodes"]], flow["connections"]
+
+
+def agrees_to_update(name: str) -> bool:
+    """Tanya hanya bila ada orang di depan layar. Enter saja berarti tidak."""
+    if not sys.stdin.isatty():
+        return False
+    question = f"  {name}: ada versi baru. Pasang? Suntingan Anda sendiri di n8n akan hilang. (y/T) "
+    return input(question).strip().lower() == "y"
+
+
 def install_workflows() -> None:
     present = n8n("list:workflow", "--onlyId").split()
     active = n8n("list:workflow", "--active=true", "--onlyId").split()
     for path in sorted(WORKFLOWS.glob("*.json")):
         flow = json.loads(path.read_text(encoding="utf-8"))
-        if flow["id"] not in present:
+        new = flow["id"] not in present
+        old = not new and steps(json.loads(n8n("export:workflow", f"--id={flow['id']}"))[0]) != steps(flow)
+        if new or (old and agrees_to_update(flow["name"])):
             n8n("import:workflow", f"--input=/workflows/{path.name}")
             n8n("publish:workflow", f"--id={flow['id']}")
             state = "dipasang dan aktif"
-        elif flow["id"] in active:
-            state = "sudah aktif"
-        else:
+        elif flow["id"] not in active:
             state = "sudah ada, tetapi tidak aktif. Aktifkan dengan tombol Publish di n8n."
+        else:
+            state = "sudah aktif" + (", tetapi berbeda dari versi terbaru di n8n/workflows" if old else "")
         print(f"  {flow['name']}: {state}")
 
 

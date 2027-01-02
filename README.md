@@ -70,7 +70,7 @@ Opsi `picks`:
 | `--no-record` | Hanya usulan; taruhan virtual tidak dicatat |
 | `--open` | Buka Excel setelah dibuat |
 
-**Perhatikan:** tanpa `--no-record`, pilihan langsung dicatat sebagai taruhan virtual di ledger (status `dicatat`, lalu `menunggu hasil` setelah laga mulai). Daftar yang kosong adalah hasil yang wajar: tidak ada laga yang lolos aturan (edge 4-20%, confidence minimal 0,6, dan batas risiko).
+**Perhatikan:** tanpa `--no-record`, pilihan langsung dicatat sebagai taruhan virtual di ledger (status `dicatat`, lalu `menunggu hasil` setelah laga mulai). Daftar yang kosong adalah hasil yang wajar: tidak ada laga yang lolos aturan (edge 4-20%, confidence minimal 0,6, sentimen berita, dan batas risiko).
 
 **Mengganti modal atau batas taruhan** (sekarang modal Rp1.000.000, minimum Rp5.000 dan maksimum 10% modal per taruhan, 20% per hari): ubah `initial_bankroll`, `min_stake`, `max_stake_pct`, `max_daily_exposure_pct`, atau `max_edge` di `config.yaml`, lalu jalankan ulang dashboard atau n8n. Bila modalnya berubah, pilih juga **Reset akun** di tab Cek Skor; akun lama diarsipkan, tidak dihapus.
 
@@ -252,7 +252,20 @@ Urutannya: data cedera terstruktur FPL (EPL, 0 token), lalu RSS dan pencarian be
 - LLM: `perplexity/deepseek-v4.1-flash-1214`, [$0,30 per 1 juta token masukan dan $1,20 per 1 juta token keluaran](https://docs.perplexity.ai/docs/orchestrator/models). Anggaran 30.000 token per hari berarti paling banyak $0,036 per hari.
 - Kredit API dibeli di [halaman penagihan](https://console.perplexity.ai/project/billing), [terpisah dari kredit Computer](https://www.perplexity.ai/help-center/en/articles/10354847-api-payment-and-billing) dan dari langganan. [Kredit gratis pendaftaran saja tidak membuka LLM-nya](https://docs.perplexity.ai/docs/getting-started/projects).
 
-Untuk LLM lokal, pasang [Ollama](https://ollama.com/) lalu `ollama pull qwen2.5:7b`. **Unduhannya sekitar 4,7 GB** ([halaman model Ollama](https://ollama.com/library/qwen2.5:7b)), jadi jangan dilakukan dengan data seluler.
+### Validasi sentimen
+
+Taruhan model yang sudah lolos semua aturan lain dicek sekali lagi. [Model keputusan Perplexity](https://docs.perplexity.ai/docs/decisions/decisions) membaca berita terbaru kedua tim dan memberi nilai -2 (jauh lebih lemah dari biasanya) sampai +2. Bila nilai tim yang dipilih 1,0 atau lebih di bawah lawannya, taruhannya ditolak. Nilai bagus tidak menaikkan jumlah taruhan, dan odds maupun peluang tidak dikirim ke sana.
+
+- **Manfaatnya belum terbukti.** Pada 368 laga Desember 2026, tim yang beritanya jauh lebih buruk menang 33,9%, sedangkan model memperkirakan 38,2%. Beda sebesar itu masih bisa kebetulan ([rincian](docs/validasi-data-asli.md#sentimen-berita-desember-2026)). Tab Ringkasan mencatat hasil taruhan yang ditolak, supaya terlihat apakah penolakannya tepat.
+- Pilihan seri dan taruhan manual tidak disaring.
+- Biayanya sekitar $0,001 per laga, hampir semuanya untuk satu pencarian berita. Paling banyak 30 laga per hari.
+- Tanpa `PERPLEXITY_API_KEY`, atau bila API-nya gagal, taruhan tetap dicatat dengan catatan "sentimen berita belum dicek".
+
+Atur atau matikan di blok `sentiment` pada `config.yaml`.
+
+### LLM lokal
+
+Pasang [Ollama](https://ollama.com/) lalu `ollama pull qwen2.5:7b`. **Unduhannya sekitar 4,7 GB** ([halaman model Ollama](https://ollama.com/library/qwen2.5:7b)), jadi jangan dilakukan dengan data seluler.
 
 ## Layanan API terpisah
 
@@ -268,7 +281,7 @@ Halaman web sudah cukup untuk pemakaian biasa. Layanan berikut dipakai untuk int
 | Port | Layanan | Endpoint |
 |---|---|---|
 | 8000 | Web | `/`, `/api/...` |
-| 8001 | Odds | `GET /health`, `/odds`, `/news-targets`, `/candidates`, `/picks.xlsx?days=2` (unduh, tidak mencatat); `POST /evaluate`, `/news`, `/closing-snapshot`, `/settle`, `/refresh`, `/picks` (tulis ke `data/picks`; isi `{"days":2,"record":false}`) |
+| 8001 | Odds | `GET /health`, `/odds`, `/news-targets`, `/candidates`, `/picks.xlsx?days=2` (unduh, tidak mencatat); `POST /evaluate`, `/news`, `/sentiment`, `/closing-snapshot`, `/settle`, `/refresh`, `/picks` (tulis ke `data/picks`; isi `{"days":2,"record":false}`) |
 | 8002 | Keputusan | `GET /health`, `/account`; `POST /decide` |
 | 8003 | Berita | `GET /health`; `POST /signals` |
 
@@ -314,7 +327,7 @@ n8n hanya untuk penjadwalan otomatis; tanpa Docker, `buat_excel` atau `python -m
 
 Bila yang Anda butuhkan hanya Excel harian di satu PC, Task Scheduler sudah cukup. Pilih salah satu, karena ledger-nya terpisah.
 
-1. Jalankan `jalankan_n8n.bat`. Kedua workflow langsung terpasang dan aktif; yang sudah ada tidak ditimpa.
+1. Jalankan `jalankan_n8n.bat`. Kedua workflow langsung terpasang dan aktif. Bila versi di n8n sudah ketinggalan, Anda ditanya dulu sebelum diganti.
 2. Buka `http://localhost:5678` dan buat akun pemilik (disimpan di PC Anda).
 3. Untuk menjalankan alur harian di luar jadwal (misalnya saat data liga masih kosong), buka workflow harian lalu klik **Execute workflow** dengan pemicu `Jalankan sekarang`.
 4. Lihat hasilnya di `http://localhost:8000`. Jangan pakai `buat_excel` bersamaan, karena taruhannya tercatat di ledger yang terpisah.
@@ -329,13 +342,13 @@ docker compose exec n8n n8n publish:workflow --id=edgeSimDaily0001
 docker compose exec n8n n8n publish:workflow --id=edgeSimManual001
 ```
 
-Setelah berkas di `n8n/workflows` diubah, jalankan lagi ketiga perintah itu. n8n yang sedang berjalan [menerapkan publish tanpa restart](https://docs.n8n.io/hosting/cli-commands/).
+Setelah berkas di `n8n/workflows` berubah (misalnya sesudah `git pull`), jalankan `jalankan_n8n.bat` dan jawab `y`, atau jalankan lagi ketiga perintah itu. n8n yang sedang berjalan [menerapkan publish tanpa restart](https://docs.n8n.io/hosting/cli-commands/).
 
 | Workflow | Kapan | Yang dilakukan |
 |---|---|---|
-| Harian | 09.00 WIB (menyusul bila terlewat), atau kapan saja lewat `Jalankan sekarang` | Langkah 1-9 di bawah |
+| Harian | 09.00 WIB (menyusul bila terlewat), atau kapan saja lewat `Jalankan sekarang` | Langkah 1-10 di bawah |
 | Closing odds (dalam workflow harian) | Tiap 30 menit | Memanggil penyedia odds hanya bila ada taruhan pending yang mulai dalam 90 menit; tidak otomatis untuk liga tanpa penyedia |
-| Webhook untuk program lain | Saat URL-nya dipanggil | Langkah 2-8 (tanpa memuat data liga); balasannya file Excel. Tidak perlu diklik di n8n |
+| Webhook untuk program lain | Saat URL-nya dipanggil | Langkah 2-9 (tanpa memuat data liga); balasannya file Excel. Tidak perlu diklik di n8n |
 
 n8n tidak menghitung apa pun. Tiap node hanya memanggil layanan dan meneruskan hasilnya ke node berikutnya. Semua liga di `config.yaml` ikut diproses, jadi menambah liga tidak mengubah workflow.
 
@@ -348,8 +361,9 @@ n8n tidak menghitung apa pun. Tiap node hanya memanggil layanan dan meneruskan h
 | 5 | News Agent | Mengubah berita menjadi sinyal JSON tervalidasi; bila gagal, alur tetap lanjut tanpa berita | news |
 | 6 | Simpan sinyal berita | Sinyal dicatat di ledger | odds |
 | 7 | Kandidat | Menghitung peluang model dan edge tiap laga yang punya odds | odds |
-| 8 | Keputusan | Aturan edge, Kelly, dan batas risiko; hasilnya dicatat sebagai taruhan virtual | decision |
-| 9 | Buat Excel | Menulis `data/picks/daftar-taruhan-virtual-<tanggal-jam>.xlsx` | odds |
+| 8 | Validasi sentimen | Menilai berita laga yang sudah lolos semua saringan; bila gagal, alur tetap lanjut | odds |
+| 9 | Keputusan | Aturan edge, sentimen, Kelly, dan batas risiko; hasilnya dicatat sebagai taruhan virtual | decision |
+| 10 | Buat Excel | Menulis `data/picks/daftar-taruhan-virtual-<tanggal-jam>.xlsx` | odds |
 
 Tanpa `ODDS_API_KEY`, langkah 7 tidak punya odds kecuali Anda mengisinya di web Docker (`http://localhost:8000`), jadi Excel-nya kosong.
 
@@ -376,7 +390,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 314 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 340 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 
@@ -406,6 +420,7 @@ Log ada di folder `logs/`.
 Jangan anggap hal berikut sudah terbukti bekerja:
 
 - Adapter Apify. balldontlie sudah diuji pada 2 Januari 2027: 1.828 laga NBA selesai sejak musim 2025/26 termuat, dan menang-kalah musim ini cocok dengan [klasemen ESPN](https://www.espn.com.au/nba/table/_/sort/pointsfor/league) untuk 30 tim (Boston dan San Antonio berbeda satu laga, yaitu final NBA Cup yang tidak masuk klasemen). Pengambilan odds dari The Odds API sudah diuji pada 1 Januari 2027: 52 dari 52 laga EPL, Championship, dan La Liga serta 18 dari 18 laga Liga Champions cocok dengan jadwal, dan closing odds serta skor enam laga Championship terambil. Biaya odds 1 kredit per liga.
+- Manfaat validasi sentimen terhadap odds pasar; yang diuji baru terhadap peluang model.
 - LLM lewat Ollama dan API kompatibel OpenAI. Perplexity sudah diuji pada 2 Januari 2027 dengan 4 laga La Liga: 8 dari 8 tim mendapat sinyal, biaya LLM sekitar $0,0002 per tim.
 - Jadwal harian n8n pukul 09.00 WIB. Workflow manualnya sudah diuji di PC ini pada 2 Januari 2027: semua kontainer menyala, dan webhook mengembalikan Excel daftar taruhan virtual dalam 6-8 detik, sudah termasuk berita dari Perplexity. Baris berstatus `usulan` belum dicatat; jadwal harian mencatat laga yang mulai dalam 24 jam berikutnya. Seluruh langkah alur harian juga sudah dijalankan di n8n lewat `Jalankan sekarang` (14 detik, semua sukses), dan jadwal 30 menitannya sudah berjalan sendiri. Mekanisme menyusul diuji di n8n terpisah: dinyalakan 75 detik setelah jadwalnya lewat, alurnya jalan sendiri tepat satu kali. Yang belum disaksikan hanya pemicu pukul 09.00 itu sendiri.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.

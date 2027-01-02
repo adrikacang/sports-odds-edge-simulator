@@ -1,6 +1,6 @@
 import { LineChart, bankrollTip } from '../charts.jsx';
 import { ScoreActions } from '../actions.jsx';
-import { count, dateOnly, dateTime, formatTime, isNum, money, odd, pct, pickName, signedMoney, signedPct, tone } from '../lib.js';
+import { count, dateOnly, dec1, dateTime, formatTime, isNum, money, odd, pct, pickName, signedMoney, signedPct, tone } from '../lib.js';
 import { Empty, ErrorBox, Loading, Table, Tile } from '../ui.jsx';
 
 function Meter({ label, used, limit, limitPct, note }) {
@@ -35,6 +35,7 @@ function settledCurve(account) {
 
 function DataStatus({ status }) {
   const news = status.news || {};
+  const gate = status.sentiment || {};
   const keys = status.keys || {};
   return (
     <div className="card">
@@ -55,6 +56,11 @@ function DataStatus({ status }) {
             ? `siap (${news.provider} ${news.model || ''})`
             : `tidak tersedia. ${news.detail || ''}`}
         </li>
+        <li>
+          Validasi sentimen: {!gate.enabled ? 'dinonaktifkan' : gate.available
+            ? `aktif (${gate.model}), menolak bila selisihnya ${dec1(gate.max_gap)} atau lebih`
+            : 'tidak jalan karena PERPLEXITY_API_KEY belum diisi'}
+        </li>
       </ul>
     </div>
   );
@@ -68,7 +74,8 @@ export default function Summary({ status, account, accountError, loadAccount, ap
   const pending = ((account && account.bets) || []).filter((b) => b.status === 'pending')
     .sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff));
   const curve = account ? settledCurve(account) : [];
-  const sources = sum.by_source || {};
+  const { model = {}, manual = {} } = sum.by_source || {};
+  const vetoed = sum.vetoed || {};
 
   return (
     <>
@@ -132,11 +139,18 @@ export default function Summary({ status, account, accountError, loadAccount, ap
             <ScoreActions applyAccount={applyAccount} loadAccount={loadAccount} />
           </div>
 
-          {sources.manual && sources.manual.n_bets > 0 && (
+          {(manual.n_bets > 0 || vetoed.n_bets > 0) && (
             <div className="card">
-              <h3>Model dan pilihan manual</h3>
-              <p className="muted">Dipisah supaya taruhan pilihan Anda sendiri tidak mengubah penilaian terhadap model.</p>
-              <Table caption="Kinerja model dan pilihan manual" rows={[['Model', sources.model], ['Manual', sources.manual]]} rowKey={([name]) => name} columns={[
+              <h3>Kinerja menurut asalnya</h3>
+              <p className="muted">
+                Dipisah supaya taruhan pilihan Anda sendiri tidak mengubah penilaian terhadap model.
+                {vetoed.n_bets > 0 && ' "Ditolak sentimen" menghitung hasil andai taruhannya tetap dipasang dengan jumlah sama rata: bila ROI-nya negatif, penolakannya tepat.'}
+              </p>
+              <Table caption="Kinerja menurut asal taruhan" rowKey={([name]) => name} rows={[
+                ['Model', model],
+                ...(manual.n_bets > 0 ? [['Manual', manual]] : []),
+                ...(vetoed.n_bets > 0 ? [['Ditolak sentimen', vetoed]] : []),
+              ]} columns={[
                 { label: 'Asal', get: ([name]) => name },
                 { label: 'Taruhan', num: true, get: ([, s]) => count(s.n_bets) },
                 { label: 'Menunggu', num: true, get: ([, s]) => count(s.pending) },

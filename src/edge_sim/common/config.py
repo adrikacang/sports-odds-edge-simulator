@@ -186,6 +186,15 @@ class NewsCfg(_Strict):
     user_agent: str = "edge-sim-research/0.1"
 
 
+class SentimentCfg(_Strict):
+    """Validasi terakhir: berita dinilai hanya untuk laga yang sudah lolos semua saringan lain."""
+
+    enabled: bool = True
+    model: str = "pplx-decider-v1.3"
+    max_gap: float = Field(1.0, gt=0, le=4)
+    max_checks_per_day: int = Field(30, ge=0)
+
+
 class Settings(_Strict):
     app: AppCfg = Field(default_factory=AppCfg)
     leagues: dict[str, LeagueCfg] = Field(default_factory=dict)
@@ -196,6 +205,7 @@ class Settings(_Strict):
     risk: RiskCfg = Field(default_factory=RiskCfg)
     backtest: BacktestCfg = Field(default_factory=BacktestCfg)
     news: NewsCfg = Field(default_factory=NewsCfg)
+    sentiment: SentimentCfg = Field(default_factory=SentimentCfg)
     root: Path = Field(default_factory=Path.cwd)
 
     @model_validator(mode="after")

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 from ..common.config import Settings, load_settings
 from ..common.logging import get_logger
-from ..common.schemas import Candidate, Decision, ManualPick, Match, NewsSignal, OddsQuote, Sport
+from ..common.schemas import Candidate, Decision, ManualPick, Match, NewsSignal, OddsQuote, Sentiment, Sport
 from ..common.teams import slug
 from ..data_sources.history import (
     HistoryStore, fixture_key, make_match, merge_matches, season_part, season_start_year,
@@ -23,7 +23,8 @@ from ..data_sources.history import (
 from ..data_sources.http import Fetch, SourceError, http_fetch
 from ..data_sources.odds_providers import ApifyOdds, TheOddsApi
 from ..decision.engine import MANUAL as MANUAL_BET
-from ..decision.engine import DecisionEngine
+from ..decision.engine import SENTIMENT, DecisionEngine
+from ..decision.risk import DayState
 from ..export.excel import PROPOSED, read_odds_sheet, write_picks_workbook
 from ..ledger.db import SETTLED, DecisionRow, Ledger
 from ..models import AVAILABLE, build_model, default_model, model_confidence
@@ -70,7 +71,8 @@ class LiveService:
         self.fetch = fetch or http_fetch
         self.ledger = ledger or Ledger(self.settings.database_url())
         self.history = history or HistoryStore(self.settings, fetch=self.fetch, now=self.now)
-        self.engine = DecisionEngine(self.settings.risk)
+        gate = self.settings.sentiment
+        self.engine = DecisionEngine(self.settings.risk, gate.max_gap if gate.enabled else None)
         self._harness = harness
         self._models: dict[str, tuple[tuple, object]] = {}
         self._champions: dict[str, tuple[tuple, dict]] = {}
@@ -303,7 +305,7 @@ class LiveService:
             return None, f"odds sudah lebih dari {self.settings.odds.max_age_hours:g} jam; perbarui odds"
         prediction, name = predicted
         candidates = build_candidates(match, prediction, found[0], self.ledger.news_for(match.match_id),
-                                      now, self.settings, name)[0]
+                                      now, self.settings, name, self.ledger.sentiment_for(match.match_id))[0]
         return candidates, ""
 
     def _bets(self, account_id: int) -> list[DecisionRow]:
@@ -347,6 +349,7 @@ class LiveService:
         found = self.current_odds(match.match_id)
         signals = self.ledger.news_for(match.match_id)
         latest = [s for s in (latest_signal(signals, team, now) for team in (match.home_team, match.away_team)) if s]
+        mood = self.ledger.sentiment_for(match.match_id)
 
         model_probs = market_probs = odds = evaluation = None
         confidence = shift = None
@@ -383,6 +386,7 @@ class LiveService:
             "probabilities": {"model": model_probs, "market": market_probs},
             "confidence": confidence, "news_shift": shift,
             "news": [s.model_dump(mode="json", exclude={"match_id"}) for s in latest],
+            "sentiment": mood and mood.model_dump(mode="json", exclude={"match_id"}),
             "odds": odds, "evaluation": evaluation,
             "bet": None if bet is None else {"id": bet.id, "selection": bet.selection, "odds": bet.odds,
                                              "stake": bet.stake, "status": bet.status,
@@ -424,8 +428,48 @@ class LiveService:
                     kickoff=match.kickoff,
                 ))
         self.ledger.upsert_matches(matches)
-        decisions = chosen + (self.decide(candidates, record=True) if candidates else []) + skipped
-        return {"decisions": [d.model_dump(mode="json") for d in decisions], "account": self.account()}
+        gate = self.check_sentiment(candidates)
+        decisions = chosen + (self.decide(gate["candidates"], record=True) if candidates else []) + skipped
+        return {"decisions": [d.model_dump(mode="json") for d in decisions], "errors": gate["errors"],
+                "account": self.account()}
+
+    def check_sentiment(self, candidates: list[Candidate]) -> dict:
+        """Validasi terakhir: nilai berita untuk laga yang sudah lolos semua saringan lain.
+
+        Nilai yang masih segar dipakai ulang. Bila gagal, kandidatnya dikembalikan apa adanya dan laganya tetap bisa
+        dipasang dengan catatan "belum dicek".
+        """
+        now, context = self.now(), self._context()
+        bankroll, max_age = context["equity"], timedelta(hours=self.settings.news.cache_hours)
+        groups: dict[str, list[Candidate]] = {}
+        for c in candidates:
+            if self.settings.sentiment.enabled and c.kickoff > now:
+                groups.setdefault(c.match_id, []).append(c)
+        found: dict[str, Sentiment] = {}
+        checked, errors = 0, []
+        for options in sorted(groups.values(), key=lambda g: g[0].kickoff):
+            first = options[0]
+            # Tanpa batas harian: taruhan lain bisa gugur dan memberi tempat.
+            verdict, = self.engine.decide(options, DayState(context["state"].day, bankroll), bankroll, bankroll)
+            passed = verdict.action == "bet" or verdict.reason_code == SENTIMENT
+            if not passed or verdict.selection == "draw" or self._existing_bet(context["bets"], first):
+                continue
+            mood = self.ledger.sentiment_for(first.match_id)
+            if mood is None or now - mood.as_of >= max_age:
+                try:
+                    mood = self.harness.get_sentiment(Match(
+                        match_id=first.match_id, league=first.league, sport=first.sport, kickoff=first.kickoff,
+                        home_team=first.home_team, away_team=first.away_team))
+                except Exception as exc:
+                    errors.append(f"sentimen berita tidak dicek: {exc}")
+                    log.warning("sentimen gagal", extra={"match_id": first.match_id, "error": str(exc)})
+                    break  # laga berikutnya memakai API yang sama
+                self.ledger.add_sentiment(mood)
+                checked += 1
+            found[first.match_id] = mood
+        return {"candidates": [c.model_copy(update={"sentiment": found.get(c.match_id, c.sentiment)})
+                               for c in candidates],
+                "checked": checked, "errors": errors}
 
     def _place_manual(self, pick: ManualPick) -> Decision:
         match = self.get_match(pick.match_id)
@@ -548,6 +592,9 @@ class LiveService:
     def picks(self, days: float = 2, record: bool = True) -> dict:
         """Daftar taruhan virtual untuk laga mendatang. `record=True` mencatatnya di ledger (paper trading)."""
         candidates, unavailable, errors = self._collect(None, days)
+        if record:  # usulan saja tidak memakai API berbayar
+            gate = self.check_sentiment(candidates)
+            candidates, errors = gate["candidates"], errors + gate["errors"]
         decisions = self.decide(candidates, record=record) if candidates else []
         now = self.now()
         rows = [
@@ -667,7 +714,8 @@ class LiveService:
                       "exposure": state.exposure, "realized_pnl": state.realized_pnl,
                       "stop_loss_active": state.stop_loss_active(self.settings.risk)},
             "summary": {**self._summary(bets),
-                        "by_source": {name: self._summary(group) for name, group in sources.items()}},
+                        "by_source": {name: self._summary(group) for name, group in sources.items()},
+                        "vetoed": self._vetoed(row.id, bets)},
             "bets": [self._bet_view(b) for b in reversed(bets)],
         }
 
@@ -687,6 +735,23 @@ class LiveService:
                 "roi": profit / staked if staked else None,
                 "hit_rate": wins / len(done) if done else None,
                 "clv_mean": sum(clvs) / len(clvs) if clvs else None}
+
+    def _vetoed(self, account_id: int, bets: list[DecisionRow]) -> dict:
+        """Taruhan model yang ditolak sentimen, dan hasilnya andai tetap dipasang dengan jumlah sama rata."""
+        placed = {b.match_id for b in bets}
+        latest = {d.match_id: d for d in self.ledger.decisions(account_id, reason_code=SENTIMENT)
+                  if d.match_id not in placed}
+        profits = []
+        for d in latest.values():
+            try:
+                match = self.get_match(d.match_id)
+            except KeyError:
+                continue
+            if match.finished:
+                profits.append(d.odds - 1 if match.result == d.selection else -1.0)
+        wins = sum(p > 0 for p in profits)
+        return {"n_bets": len(latest), "wins": wins, "losses": len(profits) - wins,
+                "pending": len(latest) - len(profits), "roi": sum(profits) / len(profits) if profits else None}
 
     @classmethod
     def _bet_view(cls, b: DecisionRow) -> dict:
@@ -902,6 +967,7 @@ class LiveService:
         total = {"signals": 0, "llm_calls": 0, "tokens_estimated": 0, "searches": 0, "skipped_low_edge": 0}
         errors: list[str] = []
         notes: dict[str, int] = {}
+        candidates: list[Candidate] = []
         for match_id in dict.fromkeys(match_ids):
             match = self.get_match(match_id)
             reason = self.news_filter(match)
@@ -916,7 +982,10 @@ class LiveService:
             total["tokens_estimated"] += result.tokens_estimated
             total["searches"] += result.searches
             errors += [e for e in result.errors if e not in errors]
-        return {**total, "errors": errors, "notes": [f"{count} laga: {reason}" for reason, count in notes.items()]}
+            candidates += self.candidates_for(match)[0] or []
+        gate = self.check_sentiment(candidates)
+        return {**total, "sentiment_checks": gate["checked"], "errors": errors + gate["errors"],
+                "notes": [f"{count} laga: {reason}" for reason, count in notes.items()]}
 
     # ================================================================ data & status
     def refresh_history(self, league: str) -> dict:
@@ -959,6 +1028,7 @@ class LiveService:
 
         available, detail = llm_status(self.settings)
         news = self.settings.news
+        gate = self.settings.sentiment
         risk = self.settings.risk
         return {
             "mode": "simulation",
@@ -975,6 +1045,8 @@ class LiveService:
                      for name in ("ODDS_API_KEY", "BALLDONTLIE_API_KEY", "APIFY_TOKEN")},
             "news": {"enabled": news.enabled, "provider": news.provider, "model": news.model,
                      "available": available, "detail": detail},
+            "sentiment": {"enabled": gate.enabled, "model": gate.model, "max_gap": gate.max_gap,
+                          "available": bool(Settings.secret("PERPLEXITY_API_KEY"))},
             "models": {"soccer": AVAILABLE[Sport.SOCCER], "basketball": AVAILABLE[Sport.BASKETBALL],
                        "default": {"soccer": self.settings.model.soccer,
                                    "basketball": self.settings.model.basketball}},

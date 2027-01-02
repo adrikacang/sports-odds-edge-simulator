@@ -139,9 +139,12 @@ def _same_title(a: str, b: str) -> bool:
 
 
 def relevant_articles(
-    articles: list[Article], team: str, now: datetime, *, sport: str = "soccer", max_articles: int = 5
+    articles: list[Article], teams: str | tuple[str, ...], now: datetime, *, sport: str = "soccer",
+    max_articles: int = 5, any_topic: bool = False,
 ) -> list[Article]:
-    aliases = team_aliases(team, sport)
+    """Artikel minggu ini tentang salah satu tim. Kecuali `any_topic`, harus soal ketersediaan pemain."""
+    names = (teams,) if isinstance(teams, str) else teams
+    aliases = [alias for team in names for alias in team_aliases(team, sport)]
     picked: list[Article] = []
     titles: list[str] = []
     for item in sorted(articles, key=lambda a: a.published, reverse=True):
@@ -151,7 +154,7 @@ def relevant_articles(
         text = f"{title}. {summary}"
         if re.search(r"\b(women'?s?|WSL|putri)\b", title, re.IGNORECASE):
             continue
-        if not (mentions_team(text, aliases) and KEYWORDS.search(text)):
+        if not (mentions_team(text, aliases) and (any_topic or KEYWORDS.search(text))):
             continue
         key = fold(title)
         if any(_same_title(key, other) for other in titles):

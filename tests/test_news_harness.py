@@ -7,10 +7,11 @@ from email.utils import format_datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from edge_sim.common.config import LeagueCfg, NewsCfg, Settings
+from edge_sim.common.config import LeagueCfg, NewsCfg, SentimentCfg, Settings
 from edge_sim.common.schemas import Match, Sport
 from edge_sim.news import api, mcp_server
-from edge_sim.news.harness import BUDGET_ERROR, SEARCH_LIMIT_ERROR, NewsHarness, llm_status
+from edge_sim.news.harness import BUDGET_ERROR, SEARCH_LIMIT_ERROR, SENTIMENT_LIMIT_ERROR, NewsHarness, llm_status
+from edge_sim.news.llm import LlmError
 from edge_sim.news.sources import FPL_URL, fpl_availability, parse_feed, parse_results
 from edge_sim.news.trim import build_text, focus, relevant_articles
 
@@ -184,7 +185,7 @@ class Search:
     def __init__(self, reply):
         self.reply, self.queries = reply, []
 
-    def __call__(self, query):
+    def __call__(self, query, max_results=5):
         self.queries.append(query)
         if isinstance(self.reply, Exception):
             raise self.reply
@@ -219,6 +220,51 @@ def test_search_stops_at_the_daily_limit(tmp_path):
 def test_failed_search_is_reported_and_the_match_continues(tmp_path):
     result = searching(tmp_path, Llm(GOOD), Search(OSError("putus"))).get_match_signals(match())
     assert result.errors == ["pencarian berita gagal: putus"] and not result.signals
+
+
+def asking(tmp_path, *scores, reply=None, **limits):
+    """News Agent dengan jawaban sentimen tetap (skala API 0 sampai 4); pertanyaannya dicatat di `asked`."""
+    answers = [{"answers": {"home": {"score": h}, "away": {"score": a}}} for h, a in scores]
+    cfg = settings(tmp_path)
+    cfg.sentiment = SentimentCfg(**limits)
+    news = NewsHarness(cfg, llm=Llm(GOOD), fetch=Fetch({}), search=Search(found() if reply is None else reply),
+                       cache_dir=tmp_path / "cache", now=lambda: NOW,
+                       decide=lambda *question: news.asked.append(question) or answers.pop(0))
+    news.asked = []
+    return news
+
+
+def test_sentiment_costs_one_search_and_one_question_about_the_news_only(tmp_path):
+    news = asking(tmp_path, (1, 2.5))
+    mood = news.get_sentiment(match())
+    assert (mood.home, mood.away) == (-1, 0.5) and mood.sources == ["https://cedera.test/arsenal"]
+    assert news.search.queries == [["Arsenal vs Chelsea preview", "Arsenal injury team news", "Chelsea injury team news"]]
+    (state, questions), = news.asked
+    assert set(state) == {"match", "news"} and set(questions) == {"home", "away"}, "odds dan peluang tidak dikirim"
+
+
+def test_sentiment_without_news_is_neutral_and_skips_the_model(tmp_path):
+    news = asking(tmp_path, reply={"results": []})
+    mood = news.get_sentiment(match())
+    assert (mood.home, mood.away, mood.sources, news.asked) == (0, 0, [], [])
+
+
+def test_invalid_sentiment_is_asked_again_at_most_twice(tmp_path):
+    news = asking(tmp_path, (9, 1), (3, 1), (9, 1), (9, 1), (9, 1))
+    assert news.get_sentiment(match()).home == 1 and len(news.asked) == 2
+    with pytest.raises(ValueError):
+        news.get_sentiment(match())
+    assert len(news.asked) == 5
+
+
+def test_sentiment_has_its_own_daily_limit_and_needs_a_key(tmp_path):
+    news = asking(tmp_path, (2, 2), max_checks_per_day=1)
+    news.get_sentiment(match())
+    with pytest.raises(LlmError, match=SENTIMENT_LIMIT_ERROR):
+        news.get_sentiment(match())
+    assert len(news.search.queries) == 1
+    with pytest.raises(LlmError, match="PERPLEXITY_API_KEY belum diisi"):
+        harness(tmp_path, Llm(GOOD)).get_sentiment(match())
 
 
 def test_snippet_keeps_the_news_and_drops_titles_bylines_and_menus():

@@ -1,6 +1,6 @@
 # Validasi model pada data NYATA (riset/simulasi, modal virtual)
 
-Dibuat 1 Januari 2027. Bagian "Pengaruh batas taruhan yang lebih longgar" dan "Edge yang terlalu besar" ditambahkan 2 Januari 2027; bagian lain memakai aturan modal lama (Rp10 juta, maksimum 2% per taruhan dan 6% per hari) dan tanpa batas edge.
+Dibuat 1 Januari 2027. Bagian "Pengaruh batas taruhan yang lebih longgar", "Edge yang terlalu besar", dan "Sentimen berita" ditambahkan 2 Januari 2027; bagian lain memakai aturan modal lama (Rp10 juta, maksimum 2% per taruhan dan 6% per hari) dan tanpa batas edge.
 
 ## Jawaban singkat
 
@@ -12,6 +12,7 @@ Tidak ada bukti bahwa Elo, Poisson, atau logistik punya edge terhadap odds pasar
 - Edge yang sangat besar hampir selalu kesalahan model: pilihan sepak bola dengan edge di atas 50% rugi 51,3%. Sejak 2 Januari 2027 laga dengan edge di atas 20% dilewati; kerugiannya mengecil (rata-rata sisa modal Rp788.390), tetapi tetap rugi.
 - Menurut Brier periode uji, campuran model+pasar terbaik selalu bobot model 0, yaitu pasar saja.
 - Liga Champions 2007-2015 (1.000 laga) dengan model antarliga: log loss 0,930 berbanding 0,911 milik pasar, ROI stake datar -13,6%. Prediksi juaranya baru bisa diuji pada dua musim, dan favorit per 1 Januari gagal juara di keduanya.
+- Sentimen berita (368 laga, Desember 2026) belum terbukti membantu: tim yang beritanya jauh lebih buruk menang 33,9%, sedangkan model memperkirakan 38,2%. Arahnya sesuai, tetapi beda sebesar itu masih bisa kebetulan.
 - Satu-satunya dataset dengan ROI positif pada backtest bawaan (EPL 2015-16, 211 laga) hasilnya tidak signifikan, CLV-nya praktis nol, dan masih cocok dengan keberuntungan.
 
 ## Data, lisensi, dan URL
@@ -402,6 +403,32 @@ Brier rata-rata peluang lolos ke semua babak, dilihat pada 1 Januari: 0,0749, di
 - Data dimulai Juli 2024, jadi prediksi sebelum musim 2024/25 praktis tanpa riwayat dan tidak ditampilkan di tabel.
 - Odds juara historis tidak tersedia, jadi ROI taruhan juara belum pernah diuji.
 
+## Sentimen berita, Desember 2026
+
+Pertanyaannya: apakah nilai sentimen tahu sesuatu yang tidak diketahui model skor? Diuji pada semua laga NBA, EPL, Championship, dan La Liga yang selesai selama Desember 2026.
+
+Cara menjaga agar hasil laga tidak bocor:
+
+- Model hanya dilatih dengan laga sebelum hari pertandingan.
+- Artikelnya harus terbit dan terakhir diperbarui paling lambat sehari sebelum pertandingan, menurut tanggal setempat.
+- Pertanyaan ke model keputusan dan batas 1,0 ditetapkan sebelum hasilnya dilihat.
+- Di NBA, skor akhir laga muncul di artikel hanya pada satu dari 203 laga, dan itu ternyata skor laga Thunder sebelumnya.
+
+"Berita lebih buruk" berarti nilainya 1,0 atau lebih di bawah lawannya, sama dengan aturan penolakan di aplikasi.
+
+| Liga | Laga | Tim dengan berita lebih buruk | Menang menurut model | Nyatanya | Beda (poin) | Galat baku |
+|---|---|---|---|---|---|---|
+| NBA | 203 | 104 | 41,8% | 35,6% | -6,2 | 4,3 |
+| EPL | 60 | 29 | 34,6% | 37,9% | +3,3 | 8,5 |
+| Championship | 72 | 36 | 31,6% | 36,1% | +4,5 | 7,6 |
+| La Liga | 33 | 20 | 36,5% | 15,0% | -21,5 | 10,0 |
+| **Semua** | **368** | **189** | **38,2%** | **33,9%** | **-4,3** | **3,3** |
+
+- **Belum terbukti.** Beda 4,3 poin hanya 1,3 kali galat bakunya, dan arahnya terbalik di EPL dan Championship. Karena itu sentimen hanya boleh menolak taruhan, tidak pernah menaikkan jumlahnya.
+- **Saringannya cukup agresif.** Separuh laga punya selisih 1,0 atau lebih. Bila sentimen tidak berhubungan dengan pilihan model, sekitar seperempat pilihan menang akan ditolak.
+- **Pilihan seri tidak disaring.** Dugaan awal bahwa seri lebih jarang bila tim unggulan juga mendapat berita lebih baik tidak terbukti: pada 53 laga seperti itu seri terjadi 37,7%, sedangkan model memperkirakan 24,9%.
+- **Belum diuji terhadap odds.** Proyek ini tidak punya odds Desember, dan pasar mungkin sudah tahu beritanya. Dashboard mencatat hasil taruhan yang ditolak supaya ini bisa dijawab nanti.
+
 ## Keterbatasan
 
 - Empat dataset panjang hanya punya closing odds. Bertaruh pada harga closing adalah ujian terberat, dan rata-rata odds bukan harga satu bandar tertentu.
@@ -424,8 +451,9 @@ Brier rata-rata peluang lolos ke semua babak, dilihat pada 1 Januari: 0,0749, di
 .\.venv\Scripts\python.exe scripts\analyze_historical_odds.py --baseline
 .\.venv\Scripts\python.exe scripts\validate_ucl.py
 .\.venv\Scripts\python.exe scripts\validate_champion.py
+.\.venv\Scripts\python.exe scripts\validate_sentiment.py --from 2026-12-01 --to 2026-12-31
 ```
 
-`validate_ucl.py` berjalan sekitar 6 menit. `validate_champion.py` butuh data `edge_sim refresh --league UCL`.
+`validate_ucl.py` berjalan sekitar 6 menit. `validate_champion.py` butuh data `edge_sim refresh --league UCL`. `validate_sentiment.py` butuh `PERPLEXITY_API_KEY` dan berbiaya sekitar $0,40 untuk 368 laga; jawabannya disimpan, jadi pengulangannya gratis.
 
 Keluaran lengkap analisis tambahan: `data/datasets/_analysis/hasil.md` dan `hasil.json`.

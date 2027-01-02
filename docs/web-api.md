@@ -24,6 +24,7 @@ Semua endpoint berada di origin yang sama dengan halaman (`http://127.0.0.1:8000
   ],
   "keys": {"ODDS_API_KEY": false, "BALLDONTLIE_API_KEY": false},
   "news": {"enabled": true, "provider": "ollama", "model": "qwen2.5:7b", "available": false, "detail": "Ollama tidak terjangkau"},
+  "sentiment": {"enabled": true, "model": "pplx-decider-v1.3", "max_gap": 1.0, "available": true},
   "models": {"soccer": ["poisson", "elo", "logistic"], "basketball": ["elo", "logistic"],
              "default": {"soccer": "poisson", "basketball": "elo"}},
   "risk": {"min_edge": 0.04, "max_edge": 0.20, "min_confidence": 0.6, "kelly_fraction": 0.25, "max_stake_pct": 0.10,
@@ -36,7 +37,8 @@ Semua endpoint berada di origin yang sama dengan halaman (`http://127.0.0.1:8000
 }
 ```
 
-`odds_source` bernilai `"theoddsapi"` atau `"manual"`.
+`odds_source` bernilai `"theoddsapi"` atau `"manual"`. `sentiment.available` false: `PERPLEXITY_API_KEY` belum diisi,
+jadi taruhan model dicatat tanpa validasi sentimen.
 
 ## POST /api/backtest
 
@@ -103,6 +105,7 @@ Laga mendatang untuk paper trading.
       "news_shift": 0.01,
       "news": [{"team": "Arsenal", "impact": -1.0, "confidence": 0.8, "absent_players": ["Saka"],
                 "sources": ["https://..."], "origin": "structured", "as_of": "2027-01-01T08:00:00Z"}],
+      "sentiment": {"home": 0.5, "away": -0.8, "sources": ["https://..."], "as_of": "2027-01-01T09:20:00Z"},
       "odds": {"home": 1.90, "draw": 3.50, "away": 4.20, "source": "manual", "captured_at": "2027-01-01T09:00:00Z"},
       "evaluation": {"selection": "home", "odds": 1.90, "p_model": 0.56, "edge": 0.064, "stake": 1700,
                      "action": "bet", "alasan": "..."},
@@ -115,6 +118,9 @@ Laga mendatang untuk paper trading.
 - `probabilities.model` null: riwayat hasil belum dimuat atau tim tidak dikenal.
 - `evaluation.edges`: edge tiap hasil menurut model; kosong bila laga belum bisa dinilai. Edge di atas `risk.max_edge`
   (20%) membuat model melewati laga itu; pengguna tetap bisa memilihnya lewat `manual`.
+- `sentiment`: nilai berita -2 sampai +2 dibanding kondisi biasa tim itu sendiri; null bila belum dicek, dan `sources`
+  kosong bila tidak ada berita (dianggap netral). Model menolak taruhannya bila nilai tim pilihannya `max_gap` atau
+  lebih di bawah lawannya.
 - `odds` null: belum ada odds (isi manual). Tanpa odds, `evaluation` null.
 - `bet` terisi `{"id": 1, "selection": "home", "odds": 1.9, "stake": 1700, "status": "pending"}` bila laga sudah dipasang.
 
@@ -154,7 +160,8 @@ Respons: `{"ok": true, "match": <objek laga seperti di atas>}`.
 
 Catat taruhan VIRTUAL. Minimal salah satu daftar harus terisi:
 
-- `match_ids`: ikuti keputusan model. Hasil dan stake ditentukan mesin; laga yang tidak lolos aturan dilewati.
+- `match_ids`: ikuti keputusan model. Hasil dan stake ditentukan mesin; laga yang tidak lolos aturan dilewati. Sentimen
+  beritanya dicek dulu (sekitar 1 detik per laga).
 - `manual`: hasil dan stake pilihan pengguna. Aturan edge, confidence, dan Kelly tidak berlaku, tetapi batas modal
   (minimum, maksimum per taruhan, batas harian, stop-loss) tetap berlaku.
 
@@ -167,8 +174,10 @@ Respons:
 ```json
 {"decisions": [{"match_id": "...", "home_team": "A", "away_team": "B", "market": "1X2", "selection": "home",
                 "odds": 1.9, "p_model": 0.56, "edge": 0.064, "stake": 1700, "action": "bet", "alasan": "..."}],
- "account": {}}
+ "errors": [], "account": {}}
 ```
+
+`errors`: penyebab sentimen tidak bisa dicek. Taruhannya tetap dicatat.
 
 ## GET /api/account
 
@@ -179,7 +188,8 @@ Respons:
             "stop_loss_active": false},
   "summary": {"n_bets": 1, "wins": 0, "losses": 0, "pending": 1, "profit": 0, "roi": null,
               "hit_rate": null, "clv_mean": null,
-              "by_source": {"model": {"n_bets": 1, "...": "..."}, "manual": {"n_bets": 0, "...": "..."}}},
+              "by_source": {"model": {"n_bets": 1, "...": "..."}, "manual": {"n_bets": 0, "...": "..."}},
+              "vetoed": {"n_bets": 0, "wins": 0, "losses": 0, "pending": 0, "roi": null}},
   "bets": [
     {"id": 1, "match_id": "...", "decided_at": "2027-01-01T09:00:00Z", "kickoff": "2027-01-02T15:00:00Z",
      "league": "EPL", "sport": "soccer", "home": "A", "away": "B", "selection": "home", "odds": 1.9,
@@ -190,7 +200,8 @@ Respons:
 ```
 
 `status`: `pending`, `won`, `lost`, `void`. `source`: `model` atau `manual`; `summary.by_source` memisahkan hasil
-keduanya agar pilihan manual tidak ikut menilai model.
+keduanya agar pilihan manual tidak ikut menilai model. `summary.vetoed`: taruhan model yang ditolak sentimen dan hasilnya
+andai tetap dipasang dengan jumlah sama rata.
 
 ## POST /api/check-scores
 
@@ -273,5 +284,6 @@ Di halaman cukup tautan biasa: `<a href="/api/picks.xlsx?days=2" download>`.
 
 ## POST /api/news/refresh
 
-`{"match_ids": ["..."]}` menjalankan News Agent.
-Respons: `{"signals": 2, "llm_calls": 1, "tokens_estimated": 900, "skipped_low_edge": 1, "errors": []}`.
+`{"match_ids": ["..."]}` menjalankan News Agent, lalu mengecek sentimen laga yang lolos semua saringan lain.
+Respons: `{"signals": 2, "llm_calls": 1, "tokens_estimated": 900, "searches": 2, "skipped_low_edge": 1,
+"sentiment_checks": 1, "errors": [], "notes": []}`.

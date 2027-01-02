@@ -8,6 +8,19 @@ Menghasilkan sinyal ketersediaan pemain (`NewsSignal`) per tim untuk riset simul
 2. **RSS dan pencarian tersaring.** Hanya item maksimal 7 hari, menyebut tim, dan memuat kata kunci ketersediaan (Inggris/Indonesia). HTML dibuang, judul kembar dihapus. Dengan provider `perplexity`, berita juga dicari lewat [Perplexity Search API](https://docs.perplexity.ai/docs/search/overview): satu permintaan per tim, berisi nama tim dan `news_query` liganya.
 3. **LLM.** Prompt pendek, keluaran JSON divalidasi, diulang maksimal 2 kali. Nama pemain yang tidak ada di teks dibuang. Sumber diisi kode. Teks berita diperlakukan sebagai data tak tepercaya.
 
+## Validasi sentimen (langkah terakhir)
+
+Dipanggil sekali lagi tepat sebelum taruhan model dicatat. Kodenya di `news/sentiment.py`, aturannya di `decision/engine.py`.
+
+1. Hanya laga yang sudah lolos edge, confidence, dan minimum stake yang dicek. Pilihan seri, taruhan manual, dan laga yang sudah dipasang dilewati.
+2. Satu permintaan Perplexity Search berisi tiga kata kunci (pratinjau laga dan kedua tim), paling banyak 10 artikel minggu ini.
+3. Satu permintaan ke [Decisions API](https://docs.perplexity.ai/docs/decisions/decisions): seberapa kuat tiap tim dibanding biasanya? Jawabannya angka, diubah ke skala -2 sampai +2. Odds, peluang, dan stake tidak dikirim.
+4. Decision API menolak taruhan bila nilai tim pilihan kita `sentiment.max_gap` (1,0) atau lebih di bawah lawannya. Nilai bagus tidak menaikkan jumlah taruhan.
+
+Nilai dipakai ulang selama `cache_hours`. Jawaban yang bentuknya salah diulang maksimal 2 kali. Bila API gagal, kuncinya belum diisi, atau `max_checks_per_day` habis, taruhan tetap dicatat dengan catatan "sentimen berita belum dicek". Karena jawabannya hanya angka, artikel yang berisi perintah paling jauh membuat satu taruhan ditolak atau lolos.
+
+Manfaatnya belum terbukti; ujinya ada di [validasi-data-asli.md](validasi-data-asli.md#sentimen-berita-desember-2026).
+
 ## Cara menghemat token
 
 - Tidak ada berita relevan berarti tidak ada panggilan LLM.

@@ -113,6 +113,21 @@ class NewsSignal(BaseModel):
         return None if value is None else to_utc(value)
 
 
+class Sentiment(BaseModel):
+    """Sentimen berita sebelum laga: -2 (jauh lebih lemah dari biasanya) sampai +2 (jauh lebih kuat)."""
+
+    match_id: str
+    home: float = Field(ge=-2, le=2, allow_inf_nan=False)
+    away: float = Field(ge=-2, le=2, allow_inf_nan=False)
+    sources: list[str] = Field(default_factory=list)  # kosong: tidak ada berita, dianggap netral
+    as_of: datetime
+
+    @field_validator("as_of")
+    @classmethod
+    def _utc(cls, value: datetime) -> datetime:
+        return to_utc(value)
+
+
 class Candidate(BaseModel):
     """Satu pilihan (home/draw/away) yang dinilai Decision API."""
 
@@ -129,6 +144,7 @@ class Candidate(BaseModel):
     p_market: float | None = Field(None, ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
     news_shift: float = 0.0
+    sentiment: Sentiment | None = None  # None: belum dicek
     model: str = ""
 
     @field_validator("kickoff")

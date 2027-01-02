@@ -77,7 +77,8 @@ def _daily(service, days: float) -> dict:
     found = service.candidates(days=days)
     from .common.schemas import Candidate
 
-    decisions = service.decide([Candidate(**c) for c in found["candidates"]], record=True)
+    gate = service.check_sentiment([Candidate(**c) for c in found["candidates"]])
+    decisions = service.decide(gate["candidates"], record=True)
     account = service.account()
     return {
         "settled": scores["settled"],
@@ -89,7 +90,7 @@ def _daily(service, days: float) -> dict:
         ],
         "skipped_matches": found["skipped"],
         "bankroll": account["bankroll"],
-        "errors": errors + scores["errors"] + found["errors"],
+        "errors": errors + scores["errors"] + found["errors"] + gate["errors"],
     }
 
 

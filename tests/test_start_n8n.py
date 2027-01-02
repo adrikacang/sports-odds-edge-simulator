@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from urllib.parse import urlsplit
@@ -13,13 +14,15 @@ import start_n8n
 from helpers import ROOT
 
 DAILY, MANUAL = "edgeSimDaily0001", "edgeSimManual001"
+FLOWS = {flow["id"]: flow for flow in (json.loads(p.read_text(encoding="utf-8")) for p in start_n8n.WORKFLOWS.glob("*.json"))}
 
 
 class FakeN8n:
-    """Meniru CLI n8n di kontainer: daftar, impor (selalu nonaktif), dan publish."""
+    """Meniru CLI n8n di kontainer: daftar, ekspor, impor (selalu nonaktif), dan publish."""
 
-    def __init__(self, present=(), active=(), broken=None):
+    def __init__(self, present=(), active=(), broken=None, old=()):
         self.present, self.active, self.broken, self.calls = set(present), set(active), broken, []
+        self.old = set(old)  # terpasang dengan satu node lebih sedikit
 
     def __call__(self, *args, **options):
         command, rest = args[5], args[6:]  # compose exec -T n8n n8n <perintah> ...
@@ -30,6 +33,11 @@ class FakeN8n:
             self.present.add({"daily_cron.json": DAILY, "manual_webhook.json": MANUAL}[rest[0].rsplit("/", 1)[1]])
         if command == "publish:workflow":
             self.active.add(rest[0].removeprefix("--id="))
+        if command == "export:workflow":
+            flow = FLOWS[rest[0].removeprefix("--id=")]
+            moved = [{**node, "position": [0, 0]} for node in flow["nodes"]]
+            shown = {**flow, "nodes": moved[:-1] if flow["id"] in self.old else moved, "versionId": "x"}
+            return subprocess.CompletedProcess(args, 0, json.dumps([shown]), "")
         listed = self.active if "--active=true" in rest else self.present
         return subprocess.CompletedProcess(args, 0, "\n".join(listed) if command == "list:workflow" else "", "")
 
@@ -41,13 +49,27 @@ def test_new_workflows_are_imported_then_published(monkeypatch):
     assert fake.active == {DAILY, MANUAL}
 
 
-def test_existing_workflows_are_never_overwritten(monkeypatch, capsys):
+def test_existing_workflows_are_left_alone(monkeypatch, capsys):
+    """Menggeser node di kanvas bukan perbedaan."""
     fake = FakeN8n(present={DAILY, MANUAL}, active={DAILY})
     monkeypatch.setattr(start_n8n, "docker", fake)
+    monkeypatch.setattr(start_n8n, "agrees_to_update", lambda name: pytest.fail("tidak perlu bertanya"))
     start_n8n.install_workflows()
-    assert set(fake.calls) == {"list:workflow"}
+    assert set(fake.calls) == {"list:workflow", "export:workflow"}
     lines = capsys.readouterr().out.splitlines()
     assert "sudah aktif" in lines[0] and "tidak aktif" in lines[1]  # yang nonaktif dilaporkan, bukan disembunyikan
+
+
+@pytest.mark.parametrize("answer", ["y", "", None])
+def test_older_workflow_is_replaced_only_with_permission(monkeypatch, capsys, answer):
+    """None: dijalankan tanpa layar, jadi tidak ada yang bisa ditanya."""
+    fake = FakeN8n(present={DAILY, MANUAL}, active={DAILY, MANUAL}, old={DAILY})
+    monkeypatch.setattr(start_n8n, "docker", fake)
+    monkeypatch.setattr(start_n8n.sys.stdin, "isatty", lambda: answer is not None, raising=False)
+    monkeypatch.setattr("builtins.input", lambda question: answer)
+    start_n8n.install_workflows()
+    assert fake.calls.count("import:workflow") == fake.calls.count("publish:workflow") == (answer == "y")
+    assert ("berbeda dari versi terbaru" in capsys.readouterr().out) == (answer != "y")
 
 
 @pytest.mark.parametrize("command", ["list:workflow", "import:workflow", "publish:workflow"])

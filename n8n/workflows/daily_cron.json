@@ -209,20 +209,41 @@
     {
       "parameters": {
         "method": "POST",
+        "url": "http://odds:8001/sentiment",
+        "options": {
+          "timeout": 900000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ candidates: $json.candidates }) }}"
+      },
+      "id": "8bf25782-8b18-560d-a286-70aa97cb82e2",
+      "name": "Validasi sentimen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
         "url": "http://decision:8002/decide",
         "options": {
           "timeout": 120000
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ candidates: $json.candidates, record: true }) }}"
+        "jsonBody": "={{ JSON.stringify({ candidates: $json.candidates || $('Kandidat').first().json.candidates, record: true }) }}"
       },
       "id": "d34fb44b-2973-5b82-a05b-c71b400bc7c9",
       "name": "Keputusan",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1760,
+        1980,
         300
       ],
       "retryOnFail": true,
@@ -245,7 +266,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1980,
+        2200,
         300
       ]
     },
@@ -417,7 +438,7 @@
       "main": [
         [
           {
-            "node": "Keputusan",
+            "node": "Validasi sentimen",
             "type": "main",
             "index": 0
           }
@@ -440,6 +461,17 @@
         [
           {
             "node": "Closing odds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validasi sentimen": {
+      "main": [
+        [
+          {
+            "node": "Keputusan",
             "type": "main",
             "index": 0
           }

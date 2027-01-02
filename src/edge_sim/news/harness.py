@@ -16,8 +16,9 @@ from pydantic import BaseModel
 
 from ..common.config import LeagueCfg, Settings, get_settings
 from ..common.logging import get_logger
-from ..common.schemas import Match, NewsSignal, to_utc
+from ..common.schemas import Match, NewsSignal, Sentiment, to_utc
 from . import llm as llm_mod
+from . import sentiment
 from .sources import (
     FPL_URL,
     Article,
@@ -37,6 +38,7 @@ log = get_logger("news.harness")
 
 BUDGET_ERROR = "anggaran token harian habis"
 SEARCH_LIMIT_ERROR = "batas pencarian berita harian habis"
+SENTIMENT_LIMIT_ERROR = "batas cek sentimen harian habis"
 _usage_lock = threading.Lock()
 
 
@@ -84,11 +86,13 @@ class NewsHarness:
         cache_dir: Path | None = None,
         now: Callable[[], datetime] | None = None,
         search: llm_mod.SearchCall | None = None,
+        decide: llm_mod.DecideCall | None = None,
     ):
         self.settings = settings or get_settings()
         self.cfg = self.settings.news
         self.llm = None if self.cfg.provider == "none" else (llm or llm_mod.make_llm(self.cfg))
         self.search = search or llm_mod.make_search(self.cfg)
+        self.decide = decide or llm_mod.make_decider(self.settings.sentiment.model)
         self.cache_dir = Path(cache_dir) if cache_dir else self.settings.data_path("news_cache")
         clock = now or (lambda: datetime.now(timezone.utc))
         self.now = lambda: to_utc(clock())
@@ -111,6 +115,32 @@ class NewsHarness:
                 log.exception("news gagal", extra={"match_id": match.match_id, "team": team})
                 run.error(f"{team}: {type(exc).__name__}: {exc}")
         return run.result
+
+    def get_sentiment(self, match: Match) -> Sentiment:
+        """Nilai berita kedua tim: satu pencarian dan satu pertanyaan. Melempar bila tidak bisa dicek."""
+        if self.decide is None:
+            raise llm_mod.LlmError(llm_mod.NO_KEY)
+        if not self._reserve(1, self.settings.sentiment.max_checks_per_day, "sentiment"):
+            raise llm_mod.LlmError(SENTIMENT_LIMIT_ERROR)
+        league = self.settings.leagues[match.league]
+        search = self.search or llm_mod.perplexity_search
+        found = search(sentiment.queries(match, league.news_query), sentiment.MAX_ARTICLES)
+        articles = sentiment.pick_articles(found, match, self.now())
+        home = away = 0.0
+        if articles:
+            home, away = self._ask_sentiment(*sentiment.request(match, league.name, articles))
+        log.info("sentimen berita", extra={"match_id": match.match_id, "articles": len(articles),
+                                           "home": home, "away": away})
+        return Sentiment(match_id=match.match_id, home=home, away=away, sources=[a.link for a in articles],
+                         as_of=self.now())
+
+    def _ask_sentiment(self, state: dict, questions: dict) -> tuple[float, float]:
+        for left in range(self.cfg.max_retries, -1, -1):
+            try:
+                return sentiment.parse(self.decide(state, questions))
+            except ValueError:  # bentuk jawabannya tidak sesuai
+                if not left:
+                    raise
 
     # ------------------------------------------------------------ pipeline
 

@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from pydantic import BaseModel, Field
 
 from ..common.api import create_base_app, lazy_service, picks_download
-from ..common.schemas import NewsSignal
+from ..common.schemas import Candidate, NewsSignal
 from ..live.service import LiveService
 from .edge import edge as edge_value
 from .margin import fair_probabilities
@@ -31,6 +31,10 @@ class NewsResult(BaseModel):
 
 class StoreNewsRequest(BaseModel):
     results: list[NewsResult]
+
+
+class SentimentRequest(BaseModel):
+    candidates: list[Candidate] = Field(max_length=600)
 
 
 class ClosingRequest(BaseModel):
@@ -86,6 +90,11 @@ def create_app(service: LiveService | None = None) -> FastAPI:
     @app.get("/candidates")
     def candidates(league: str | None = None, days: float = 1):
         return get().candidates(league, days)
+
+    @app.post("/sentiment")
+    def sentiment(body: SentimentRequest):
+        """Validasi terakhir sebelum Decision API: kandidat yang sama, ditambah nilai sentimen beritanya."""
+        return get().check_sentiment(body.candidates)
 
     @app.post("/closing-snapshot")
     def closing_snapshot(body: ClosingRequest):
