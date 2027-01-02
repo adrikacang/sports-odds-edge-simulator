@@ -6,10 +6,13 @@ import csv
 import json
 from pathlib import Path
 
-import matplotlib
+try:
+    import matplotlib
 
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt  # noqa: E402
+except (ImportError, OSError):  # mis. diblokir Smart App Control
+    plt = None
 
 from ..backtest.engine import BacktestResult
 from .metrics import bet_rows, by_league, calibration_series, summarize
@@ -104,8 +107,9 @@ def markdown_report(result: BacktestResult, summary: dict, synthetic: bool) -> s
 def write_report(result: BacktestResult, out_dir: Path, synthetic: bool = False) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = summarize(result)
-    plot_bankroll(result, out_dir / "bankroll.png")
-    plot_calibration(result, out_dir / "calibration.png")
+    if plt is not None:
+        plot_bankroll(result, out_dir / "bankroll.png")
+        plot_calibration(result, out_dir / "calibration.png")
     (out_dir / "report.md").write_text(markdown_report(result, summary, synthetic), encoding="utf-8")
     (out_dir / "summary.json").write_text(
         json.dumps({"params": result.params, "summary": summary}, indent=2, ensure_ascii=False), encoding="utf-8"
