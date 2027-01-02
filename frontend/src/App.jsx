@@ -21,6 +21,7 @@ const TABS = [
 ];
 
 const ICONS = {
+  mode: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 7h7.5M12 11h9M12 15h8.5M12 19h5.5',
   ringkasan: 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 13h7v7H4z',
   analytics: 'M4 20h16M7 20v-6M12 20V5M17 20v-10',
   simulasi: 'M4 4v16h16M7 15l4-5 3 3 5-7',
@@ -31,6 +32,17 @@ const ICONS = {
 };
 
 const Icon = ({ name }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[name]} /></svg>;
+
+function ThemeToggle() {
+  const toggle = () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+    try { localStorage.setItem('theme', root.dataset.theme); } catch { /* pilihan tidak tersimpan */ }
+  };
+  const label = 'Ganti mode terang atau malam';
+  return <button type="button" className="theme-toggle" onClick={toggle} aria-label={label} title={label}><Icon name="mode" /></button>;
+}
 
 const readHash = () => {
   const name = window.location.hash.slice(1);
@@ -101,7 +113,6 @@ export default function App() {
   return (
     <>
       <button type="button" className="skip" onClick={() => main.current.focus()}>Lompat ke konten</button>
-      <p className="mode-banner"><strong>MODE SIMULASI:</strong> modal virtual, tidak ada taruhan yang dipasang ke bandar mana pun. Pada uji data nyata model bawaan rugi di semua kompetisi yang diuji (ROI taruhan datar, sebelum batas edge 20% dipasang): EPL −16,0%, Championship −7,3%, La Liga −15,3%, NBA −3,7%, Liga Champions −13,6%.</p>
       <header className="appbar">
         <div className="appbar-inner">
           <div className="brand">
@@ -110,6 +121,7 @@ export default function App() {
               <h1>Sports Odds Edge Simulator</h1>
               <p>Taruhan virtual untuk belajar peluang dan risiko</p>
             </div>
+            <ThemeToggle />
           </div>
           <nav aria-label="Halaman">
             {TABS.map(([key, label]) => (

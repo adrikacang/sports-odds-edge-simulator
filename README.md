@@ -129,7 +129,7 @@ Alternatif tanpa memasang paket: `pip install -r requirements.txt`, lalu set `PY
 .\.venv\Scripts\python.exe -m edge_sim web --port 8080
 ```
 
-Dashboard memiliki tab **Ringkasan** (bankroll, batas risiko, skor langsung), **Analytics** (riwayat dan kinerja), **Simulasi** (backtest), **Laga Mendatang** (muat data, berita, odds, taruhan virtual), **Juara UCL** (prediksi juara Liga Champions), **Cek Skor** (skor, closing odds, akun, ekspor CSV), dan **Risiko**. Kontrak API ada di [docs/web-api.md](docs/web-api.md), dokumentasi interaktif di `/docs`.
+Dashboard memiliki tab **Ringkasan** (bankroll, batas risiko, skor langsung), **Analytics** (riwayat dan kinerja), **Simulasi** (backtest), **Laga Mendatang** (muat data, berita, odds, taruhan virtual), **Juara UCL** (prediksi juara Liga Champions), **Cek Skor** (skor, closing odds, akun, ekspor CSV), dan **Risiko**. Tombol di kanan atas mengganti mode terang dan malam; sebelum dipilih, tampilannya mengikuti setelan Windows. Kontrak API ada di [docs/web-api.md](docs/web-api.md), dokumentasi interaktif di `/docs`.
 
 Dashboard dibuat dengan React. Sumbernya di `frontend/`, dan hasil build sudah ikut di `src/edge_sim/web/static`, jadi Node.js tidak diperlukan untuk menjalankan aplikasi. Untuk membangun ulang (Node 20.19+ atau 22.12+):
 
@@ -148,6 +148,8 @@ docker run --rm -v "${PWD}\frontend:/app/frontend" -v "${PWD}\src\edge_sim\web:/
   node:22-alpine sh -c "npm ci && npx vite build"
 ```
 
+Font halamannya Plus Jakarta Sans, berlisensi SIL OFL 1.1 ([lisensi](frontend/src/fonts/OFL.txt)).
+
 Hasil build disalin ke dalam image Docker. Bila dashboard dijalankan lewat n8n, jalankan `jalankan_n8n.bat` sekali lagi setelah kodenya berubah.
 
 ### Skor langsung dan hitung mundur
@@ -155,7 +157,7 @@ Hasil build disalin ke dalam image Docker. Bila dashboard dijalankan lewat n8n, 
 Di tab Ringkasan dan Cek Skor, tiap taruhan yang menunggu hasil menampilkan hitung mundur ke kickoff. Setelah laganya mulai, di antara nama kedua tim muncul skornya, disertai menit laga (NBA: kuarter) dan hasil taruhan bila laga berakhir saat itu.
 
 - Halamannya memanggil `/api/live` sendiri tiap menit, hanya selama ada laga yang berjalan dan tab browsernya terlihat. Tidak lewat n8n, dan tidak memakai kredit The Odds API.
-- Sumbernya sama dengan riwayat laga: Fantasy Premier League untuk EPL (menit resmi), balldontlie untuk NBA (kuarter dan sisa waktu main), dan TheSportsDB untuk liga lain. TheSportsDB gratis hanya menyebut babaknya, jadi menitnya perkiraan dan ditandai ±.
+- Sumbernya sama dengan riwayat laga: Fantasy Premier League untuk EPL (menit resmi), balldontlie untuk NBA (kuarter), dan TheSportsDB untuk liga lain. TheSportsDB gratis hanya menyebut babaknya, jadi menitnya perkiraan dan ditandai ±.
 - Skornya bisa terlambat beberapa menit dan hanya untuk ditampilkan. Taruhan baru dinilai lewat "Cek skor sekarang" atau jadwal harian.
 
 ### Analytics
@@ -430,7 +432,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 377 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 374 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 

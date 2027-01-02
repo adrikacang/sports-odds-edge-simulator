@@ -251,8 +251,7 @@ API tidak terpakai. Server menyimpan jawabannya `refresh_seconds` detik per liga
   "generated_at": "2027-01-02T16:20:00Z", "refresh_seconds": 60, "errors": [],
   "bets": [
     {"bet_id": 15, "match_id": "EPL:20270102:sunderland-vs-hull-city", "phase": "second_half",
-     "home_score": 1, "away_score": 0, "minute": 62, "minute_official": true, "ends_at": "2027-01-02T16:55:00Z",
-     "remaining_minutes": null, "period": null, "clock": null, "source": "FPL",
+     "home_score": 1, "away_score": 0, "minute": 62, "minute_official": true, "period": null, "source": "FPL",
      "winning": false, "pnl_if_now": -23600, "as_of": "2027-01-02T16:20:00Z"}
   ]
 }
@@ -261,9 +260,9 @@ API tidak terpakai. Server menyimpan jawabannya `refresh_seconds` detik per liga
 - `phase`: `scheduled` (jamnya lewat, sumbernya belum mencatat kickoff), `first_half`, `half_time`, `second_half`,
   `extra_time`, `playing` (basket), `finished`, `stopped` (ditunda atau dihentikan), `ended` (tanpa skor langsung dan
   seharusnya sudah selesai).
-- Sepak bola: `ends_at` = perkiraan peluit akhir, null saat tinggal waktu tambahan. `minute_official` false: menitnya
-  diperkirakan dari jam kickoff.
-- Basket: `period`, `clock`, dan `remaining_minutes` (sisa waktu main, bukan waktu nyata).
+- `minute`: menit sepak bola, paling tinggi 90 (termasuk waktu tambahan); null di luar babak 1 dan 2. `minute_official`
+  false: menitnya diperkirakan dari jam kickoff.
+- `period`: kuarter basket, 5 ke atas berarti overtime.
 - `source` null: laga itu tidak punya skor langsung. Laga yang mulai lebih dari 4 jam lalu tidak dicari lagi.
 - `winning` dan `pnl_if_now`: hasil taruhan bila laga berakhir dengan skor itu; null bila skornya tidak bisa dipakai menilai
   (belum ada, atau sudah termasuk perpanjangan waktu sepak bola).

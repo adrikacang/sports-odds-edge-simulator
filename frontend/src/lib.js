@@ -40,23 +40,12 @@ export const pickName = (bet) => (bet.selection === 'home' ? bet.home : bet.sele
 /* Kolom ekspor riwayat taruhan virtual. */
 export const BET_CSV = ['id', 'match_id', 'decided_at', 'kickoff', 'league', 'sport', 'home', 'away', 'selection', 'odds', 'closing_odds', 'clv', 'p_model', 'edge', 'stake', 'status', 'score', 'pnl', 'alasan', 'source'];
 
-const timeParts = (ms) => {
-  const total = Math.ceil(ms / 1000);
-  return [Math.floor(total / 86400), Math.floor(total / 3600) % 24, Math.floor(total / 60) % 60, total % 60];
-};
-
 /* "2 hari 3 jam" atau "1 jam 18 menit 5 detik". */
 export function duration(ms) {
-  const [d, h, m, s] = timeParts(ms);
+  const total = Math.ceil(ms / 1000);
+  const [d, h, m, s] = [Math.floor(total / 86400), Math.floor(total / 3600) % 24, Math.floor(total / 60) % 60, total % 60];
   if (d) return `${d} hari ${h} jam`;
   return [h && `${h} jam`, (h || m) && `${m} menit`, `${s} detik`].filter(Boolean).join(' ');
-}
-
-/* "1:38:20" atau "14:05". */
-export function clockTime(ms) {
-  const [d, h, m, s] = timeParts(ms);
-  const two = (v) => String(v).padStart(2, '0');
-  return d || h ? `${d * 24 + h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
 
 export async function api(path, body) {

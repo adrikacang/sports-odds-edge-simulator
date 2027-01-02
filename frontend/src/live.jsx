@@ -5,16 +5,11 @@ import { Countdown, List, useNow } from './ui.jsx';
 
 const WINDOW = 4 * 60 * 60 * 1000; // sama dengan di server: sesudah ini skor langsung tidak dicari lagi
 const RETRY = 60 * 1000;
-const JITTER = 90 * 1000;
 
 const running = (bet, now) => {
   const age = now - Date.parse(bet.kickoff);
   return bet.status === 'pending' && age >= 0 && age <= WINDOW;
 };
-
-/* Perkiraan waktu selesai bergeser sedikit tiap diperbarui; geseran kecil diabaikan agar hitung mundurnya tidak meloncat. */
-const steady = (old, row) => (old && old.phase === row.phase && Math.abs(Date.parse(old.ends_at) - Date.parse(row.ends_at)) < JITTER
-  ? { ...row, ends_at: old.ends_at } : row);
 
 /* Mengambil /api/live hanya selama ada laga yang berjalan dan halamannya terlihat. */
 export function useLive(bets, active) {
@@ -31,10 +26,10 @@ export function useLive(bets, active) {
         const data = await api('/api/live');
         next = Date.now() + data.refresh_seconds * 1000;
         if (!stopped) {
-          setLive((old) => ({
-            bets: Object.fromEntries(data.bets.map((row) => [row.bet_id, steady(old.bets[row.bet_id], row)])),
+          setLive({
+            bets: Object.fromEntries(data.bets.map((row) => [row.bet_id, row])),
             at: data.bets.map((row) => row.as_of).filter(Boolean).sort().pop() || null, errors: data.errors,
-          }));
+          });
         }
       } catch (error) {
         next = Date.now() + RETRY;
@@ -50,21 +45,13 @@ export function useLive(bets, active) {
   return live;
 }
 
-const HALF = { first_half: 'babak 1', half_time: 'turun minum', second_half: 'babak 2', extra_time: 'perpanjangan waktu' };
-
-function SoccerTime({ live: { phase, minute, minute_official: official, ends_at: endsAt } }) {
-  const at = minute >= 90 ? ', menit 90+' : minute ? `, ${official ? '' : '± '}menit ${minute}` : '';
-  return (
-    <>
-      {HALF[phase]}{at}
-      {endsAt ? <> · sisa ± <Countdown to={endsAt} digital>0:00</Countdown></> : minute >= 90 && ' · tinggal waktu tambahan'}
-    </>
-  );
-}
-
-function BasketballTime({ live: { phase, period, clock, remaining_minutes: left } }) {
-  const part = phase === 'half_time' ? 'turun minum' : period > 4 ? `overtime ${period - 4}` : period ? `kuarter ${period}` : 'sedang berjalan';
-  return <>{part}{clock && `, ${clock}`}{isNum(left) && ` · sisa waktu main ${left} menit`}</>;
+/* Hanya posisi permainan: menit untuk sepak bola, Q1–Q4 untuk basket. Tanpa sisa waktu. */
+function position(sport, { phase, minute, minute_official: official, period }) {
+  if (phase === 'half_time') return 'HT';
+  if (sport === 'basketball') return period > 4 ? `OT${period > 5 ? period - 4 : ''}` : period ? `Q${period}` : '';
+  if (phase === 'extra_time') return 'ET';
+  if (!minute) return '';
+  return minute >= 90 ? "90+'" : `${official ? '' : '±'}${minute}'`;
 }
 
 const IDLE = {
@@ -73,22 +60,31 @@ const IDLE = {
   ended: 'seharusnya sudah selesai, tekan "Cek skor sekarang"',
 };
 
-/* "Tim A 1 – 2 Tim B" dengan hitung mundur di sampingnya: ke kickoff, atau ke akhir laga bila sedang berjalan. */
+/* Papan skor: tuan rumah, skor, tamu; di bawahnya hitung mundur ke kickoff atau penanda langsung. */
 export function Fixture({ bet, live }) {
   const started = useNow() >= Date.parse(bet.kickoff);
   const now = started ? live : null;
   const scored = now && isNum(now.home_score) && isNum(now.away_score);
-  let time;
-  if (!started) time = <>mulai dalam <Countdown to={bet.kickoff} /></>;
-  else if (!now) time = 'sudah mulai, skor sedang diambil…';
-  else if (now.phase === 'finished') time = <span className="live-badge done">Selesai</span>;
-  else if (IDLE[now.phase]) time = IDLE[now.phase];
-  else if (!now.source) time = <>skor langsung belum tersedia{now.ends_at && <>, perkiraan sisa waktu <Countdown to={now.ends_at} digital>0:00</Countdown></>}</>;
-  else time = <><span className="live-badge">Live</span> {bet.sport === 'basketball' ? <BasketballTime live={now} /> : <SoccerTime live={now} />}</>;
+  let status;
+  if (!started) status = <>mulai dalam <Countdown to={bet.kickoff} /></>;
+  else if (!now) status = 'sudah mulai, skor sedang diambil…';
+  else if (now.phase === 'finished') status = <span className="done-pill">Selesai</span>;
+  else if (IDLE[now.phase]) status = IDLE[now.phase];
+  else if (!now.source) status = 'skor langsung belum tersedia';
+  else {
+    const at = position(bet.sport, now);
+    status = <span className="live-pill"><span className="live-dot" aria-hidden="true" />LIVE{at && <b>{at}</b>}</span>;
+  }
   return (
     <div className="fixture">
-      <span>{bet.home} {scored ? <strong className="live-score">{now.home_score} – {now.away_score}</strong> : 'vs'} {bet.away}</span>
-      <span className="fixture-time">{time}</span>
+      <div className="teams">
+        <span className="team home">{bet.home}</span>
+        {scored
+          ? <span className="score" role="img" aria-label={`Skor ${now.home_score} lawan ${now.away_score}`}><b>{now.home_score}</b><b>{now.away_score}</b></span>
+          : <span className="versus">vs</span>}
+        <span className="team away">{bet.away}</span>
+      </div>
+      <span className="fixture-time">{status}</span>
     </div>
   );
 }

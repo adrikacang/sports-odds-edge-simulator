@@ -793,15 +793,15 @@ class LiveService:
     def _live_view(self, bet: DecisionRow, score: LiveScore | None, now: datetime) -> dict:
         state = live_state(self._bet_match(bet), score, now)
         if score is None and now - bet.kickoff > self.settings.backtest.duration(Sport(bet.sport)):
-            state |= {"phase": "ended", "minute": None, "ends_at": None}
+            state |= {"phase": "ended", "minute": None}
         won = pnl = None
         if score and score.regulation and score.phase != STOPPED and None not in (score.home, score.away):
             result = self._bet_match(bet, score.home, score.away).result
             if bet.sport == Sport.SOCCER.value or result != "draw":  # basket tidak bisa berakhir seri
                 won = bet.selection == result
                 pnl = round(bet.stake * (bet.odds - 1) if won else -bet.stake, 2)
-        return {"bet_id": bet.id, "match_id": bet.match_id, **state, "ends_at": _iso(state["ends_at"]),
-                "winning": won, "pnl_if_now": pnl, "as_of": _iso(score.at) if score else None}
+        return {"bet_id": bet.id, "match_id": bet.match_id, **state, "winning": won, "pnl_if_now": pnl,
+                "as_of": _iso(score.at) if score else None}
 
     # ================================================================ skor & closing
     def _settle(self, bet_match: Match) -> list[dict]:

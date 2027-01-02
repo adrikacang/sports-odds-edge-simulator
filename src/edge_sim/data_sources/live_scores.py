@@ -3,13 +3,12 @@
 Tidak memakai kredit The Odds API. Sumbernya sama dengan riwayat:
 - EPL : API Fantasy Premier League, lengkap dengan menitnya
 - Liga lain dan Liga Champions : TheSportsDB, satu permintaan per ronde, hanya menyebut babaknya
-- NBA : balldontlie, lengkap dengan kuarter dan sisa waktunya
+- NBA : balldontlie, lengkap dengan kuarternya
 """
 
 from __future__ import annotations
 
 import json
-import re
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -42,9 +41,8 @@ _SPORTSDB_PHASES = {
 }
 _NBA_STATES = {"scheduled": SCHEDULED, "in_progress": PLAYING, "final": FINISHED}
 
-# Menit nyata sejak kickoff, rata-rata: babak 1 = 45 + 3, jeda 15, babak 2 = 45 + 6. Hanya untuk perkiraan di layar.
-_HALF_TIME_AT, _SECOND_HALF_AT, _ADDED = 48, 63, 6
-_QUARTER = 12
+# Menit nyata sejak kickoff, rata-rata: babak 1 = 45 + 3, jeda 15. Hanya untuk perkiraan di layar.
+_HALF_TIME_AT, _SECOND_HALF_AT = 48, 63
 
 
 @dataclass(frozen=True)
@@ -57,37 +55,18 @@ class LiveScore:
     at: datetime  # kapan diambil
     minute: int | None = None  # menit resmi; None bila sumbernya tidak menyebut
     period: int | None = None  # kuarter basket, 5 ke atas berarti overtime
-    clock: str | None = None  # sisa waktu kuarter itu, mis. "5:32"
     regulation: bool = True  # False: skornya sudah termasuk perpanjangan waktu sepak bola
 
 
-def soccer_clock(phase: str, minute: int | None, elapsed: float) -> tuple[str, int | None, float | None]:
-    """(babak, menit laga, perkiraan sisa menit sampai peluit akhir). `elapsed` = menit sejak jadwal kickoff.
-
-    Sisa None pada menit 90: tinggal waktu tambahan, yang panjangnya tidak diketahui.
-    """
-    second_half = 45 + _ADDED
+def soccer_clock(phase: str, minute: int | None, elapsed: float) -> tuple[str, int | None]:
+    """(babak, menit laga). Tanpa menit resmi, menitnya diperkirakan dari `elapsed`: menit sejak jadwal kickoff."""
     if phase == PLAYING:  # sumbernya tidak menyebut babak, atau tidak ada data langsung sama sekali
         phase = FIRST if elapsed < _HALF_TIME_AT else BREAK if elapsed < _SECOND_HALF_AT else SECOND
     if phase == FIRST:
-        played = minute - 1 if minute else min(max(elapsed, 0), _HALF_TIME_AT)
-        return phase, minute or min(int(played) + 1, 45), _SECOND_HALF_AT - played + second_half
-    if phase == BREAK:
-        return phase, None, min(max(_SECOND_HALF_AT - elapsed, 0), _SECOND_HALF_AT - _HALF_TIME_AT) + second_half
+        return phase, minute or min(int(max(elapsed, 0)) + 1, 45)
     if phase == SECOND:
-        played = minute - 46 if minute else max(elapsed - _SECOND_HALF_AT, 0)
-        minute = minute or min(46 + int(played), 90)
-        return phase, minute, second_half - played if minute < 90 else None
-    return phase, None, None
-
-
-def basketball_left(period: int | None, clock: str | None) -> int | None:
-    """Sisa waktu main (menit, dibulatkan ke atas), bukan waktu nyata: jam basket sering berhenti."""
-    if not period:
-        return None
-    found = re.fullmatch(r"(\d{1,2}):(\d{2})", clock or "")
-    seconds = int(found[1]) * 60 + int(found[2]) if found else 0
-    return max(4 - period, 0) * _QUARTER + -(-seconds // 60)
+        return phase, minute or min(int(max(elapsed - _SECOND_HALF_AT, 0)) + 46, 90)
+    return phase, None
 
 
 class LiveScores:
@@ -253,31 +232,21 @@ class LiveScores:
             phase = FINISHED if status.startswith("Final") else _NBA_STATES.get(game.get("status_state"), STOPPED)
             if phase == PLAYING and status.lower().startswith("half"):
                 phase = BREAK
-            clock = re.search(r"\d{1,2}:\d{2}", str(game.get("time") or ""))
             started = phase != SCHEDULED
             scores.append(LiveScore(
                 match, phase, game.get("home_team_score") if started else None,
                 game.get("visitor_team_score") if started else None, "balldontlie", self.now(),
-                period=game.get("period") or None, clock=clock[0] if clock and phase == PLAYING else None))
+                period=game.get("period") or None))
         return scores
 
 
 def live_state(match: Match, score: LiveScore | None, now: datetime) -> dict:
-    """Keadaan satu laga yang jadwalnya sudah lewat: skor, babak, menit, dan sisa waktunya.
-
-    Sepak bola: `ends_at` = perkiraan peluit akhir. Basket: `remaining_minutes` = sisa waktu main.
-    """
-    phase = score.phase if score else PLAYING
-    minute = left = ends_at = None
+    """Keadaan satu laga yang jadwalnya sudah lewat: skor, babak, dan menit (sepak bola) atau kuarternya (basket)."""
+    phase, minute = score.phase if score else PLAYING, None
     if match.sport is Sport.SOCCER:
-        phase, minute, rest = soccer_clock(phase, score.minute if score else None,
-                                           (now - match.kickoff).total_seconds() / 60)
-        ends_at = None if rest is None else now + timedelta(minutes=rest)
-    elif score and phase in (PLAYING, BREAK):
-        left = basketball_left(score.period, score.clock)
+        phase, minute = soccer_clock(phase, score.minute if score else None, (now - match.kickoff).total_seconds() / 60)
     return {
         "phase": phase, "home_score": score.home if score else None, "away_score": score.away if score else None,
-        "minute": minute, "minute_official": bool(score and score.minute), "ends_at": ends_at, "remaining_minutes": left,
-        "period": score.period if score else None, "clock": score.clock if score else None,
+        "minute": minute, "minute_official": bool(score and score.minute), "period": score.period if score else None,
         "source": score.source if score else None,
     }

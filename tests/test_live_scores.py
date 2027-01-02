@@ -1,4 +1,4 @@
-"""Skor langsung: hanya tampilan, hemat permintaan, dan perkiraan waktunya masuk akal."""
+"""Skor langsung: hanya tampilan, hemat permintaan, dan perkiraan menitnya masuk akal."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from audit_helpers import NOW, cand, make_service
 from edge_sim.common.schemas import Sport
 from edge_sim.data_sources.history import SPORTSDB_GATE, LeagueData, make_match
 from edge_sim.data_sources.http import SourceError
-from edge_sim.data_sources.live_scores import basketball_left, soccer_clock
+from edge_sim.data_sources.live_scores import soccer_clock
 
 KICKOFF = NOW + timedelta(hours=1)
 
@@ -66,38 +66,22 @@ def start(tmp_path, monkeypatch, web, *, league="LALIGA", sport=Sport.SOCCER,
 
 
 @pytest.mark.parametrize("phase, minute, elapsed, expected", [
-    ("first_half", None, 0, ("first_half", 1, 114)),
-    ("first_half", None, 47, ("first_half", 45, 67)),
-    ("first_half", 20, 30, ("first_half", 20, 95)),  # menit resmi mengalahkan jam kickoff
-    ("half_time", None, 50, ("half_time", None, 64)),
-    ("half_time", None, 80, ("half_time", None, 51)),  # jeda molor: babak 2 tetap utuh
-    ("second_half", None, 63, ("second_half", 46, 51)),
-    ("second_half", None, 60, ("second_half", 46, 51)),
-    ("second_half", 78, 99, ("second_half", 78, 19)),
-    ("second_half", None, 125, ("second_half", 90, None)),  # tinggal waktu tambahan
-    ("playing", None, 10, ("first_half", 11, 104)),
-    ("playing", None, 55, ("half_time", None, 59)),
-    ("playing", None, 70, ("second_half", 53, 44)),
-    ("extra_time", None, 120, ("extra_time", None, None)),
-    ("finished", 90, 118, ("finished", None, None)),
+    ("first_half", None, 0, ("first_half", 1)),
+    ("first_half", None, 47, ("first_half", 45)),
+    ("first_half", 20, 30, ("first_half", 20)),  # menit resmi mengalahkan jam kickoff
+    ("half_time", 45, 50, ("half_time", None)),
+    ("second_half", None, 63, ("second_half", 46)),
+    ("second_half", None, 60, ("second_half", 46)),
+    ("second_half", 78, 99, ("second_half", 78)),
+    ("second_half", None, 125, ("second_half", 90)),  # waktu tambahan
+    ("playing", None, 10, ("first_half", 11)),
+    ("playing", None, 55, ("half_time", None)),
+    ("playing", None, 70, ("second_half", 53)),
+    ("extra_time", None, 120, ("extra_time", None)),
+    ("finished", 90, 118, ("finished", None)),
 ])
 def test_soccer_clock(phase, minute, elapsed, expected):
     assert soccer_clock(phase, minute, elapsed) == expected
-
-
-def test_estimated_end_does_not_move_while_the_match_runs_on_schedule():
-    """Hitung mundur di halaman berdetak sendiri, jadi perkiraannya tidak boleh maju mundur tiap diperbarui."""
-    ends = {round(minute / 4 + soccer_clock("playing", None, minute / 4)[2], 6) for minute in range(4 * 107)}
-    assert ends == {114}
-
-
-def test_basketball_time_left_is_playing_time():
-    assert basketball_left(1, "12:00") == 48
-    assert basketball_left(3, "5:32") == 18  # 5:32 dibulatkan ke 6, ditambah kuarter 4
-    assert basketball_left(4, "0:20") == 1
-    assert basketball_left(2, None) == 24  # jeda
-    assert basketball_left(5, "3:00") == 3  # overtime
-    assert basketball_left(None, None) is None
 
 
 def test_live_score_comes_from_the_round_and_never_settles_the_bet(tmp_path, monkeypatch):
@@ -107,7 +91,6 @@ def test_live_score_comes_from_the_round_and_never_settles_the_bet(tmp_path, mon
     assert at(-5)["bets"] == [] and web.calls == [], "belum mulai: tidak ada yang perlu ditanya"
     row, = at(99)["bets"]
     assert (row["home_score"], row["away_score"], row["phase"], row["minute"]) == (1, 2, "second_half", 82)
-    assert row["ends_at"] == f"{KICKOFF + timedelta(minutes=114):%Y-%m-%dT%H:%M:%SZ}"
     assert not row["minute_official"] and row["source"] == "TheSportsDB"
     assert row["winning"] is False and row["pnl_if_now"] == -stake
     web.answers["eventsround"] = sportsdb("FT", "3", "2")
@@ -154,14 +137,14 @@ def test_live_score_waits_for_a_running_league_download(tmp_path, monkeypatch):
     assert result["bets"][0]["phase"] == "first_half" and result["bets"][0]["home_score"] is None
 
 
-def test_without_any_live_source_the_timer_still_runs(tmp_path, monkeypatch):
+def test_without_any_live_source_the_minute_is_estimated_until_the_match_should_be_over(tmp_path, monkeypatch):
     service, at, _ = start(tmp_path, monkeypatch, Web())
     (service.history.folder / "cache" / "LALIGA-2026-2027.json").unlink()  # rondenya tidak diketahui
     row, = at(70)["bets"]
-    assert (row["phase"], row["minute"], row["source"]) == ("second_half", 53, None) and row["ends_at"]
+    assert (row["phase"], row["minute"], row["source"]) == ("second_half", 53, None)
     assert row["winning"] is None and row["home_score"] is None
     row, = at(140)["bets"]
-    assert (row["phase"], row["minute"], row["ends_at"]) == ("ended", None, None)
+    assert (row["phase"], row["minute"]) == ("ended", None)
 
 
 def test_extra_time_score_does_not_judge_a_ninety_minute_bet(tmp_path, monkeypatch):
@@ -191,13 +174,12 @@ def test_epl_uses_the_official_minute(tmp_path, monkeypatch):
         row, = at(elapsed)["bets"]
         assert (row["phase"], row["winning"]) == (phase, True)
     assert row["minute"] == 67 and row["minute_official"]
-    assert row["ends_at"] == f"{KICKOFF + timedelta(minutes=85 + 30):%Y-%m-%dT%H:%M:%SZ}"
     web.answers["fixtures"] = fpl(90, 2, 1, done=True)
     assert at(116)["bets"][0]["phase"] == "finished"
     assert web.calls.count("bootstrap") == 2, "nama tim dan gameweek cukup sekali per jam"
 
 
-def test_nba_shows_quarter_and_clock(tmp_path, monkeypatch):
+def test_nba_shows_the_quarter(tmp_path, monkeypatch):
     monkeypatch.setenv("BALLDONTLIE_API_KEY", "kunci-uji")
     game = {"datetime": KICKOFF.strftime("%Y-%m-%dT%H:%M:%SZ"), "status": "3rd Qtr", "status_state": "in_progress",
             "period": 3, "time": "Q3 5:32", "home_team": {"full_name": "Boston Celtics"},
@@ -205,14 +187,13 @@ def test_nba_shows_quarter_and_clock(tmp_path, monkeypatch):
     web = Web(balldontlie={"data": [game]})
     _, at, _ = start(tmp_path, monkeypatch, web, league="NBA", sport=Sport.BASKETBALL, teams=("Boston Celtics", "Miami Heat"))
     row, = at(80)["bets"]
-    assert (row["period"], row["clock"], row["remaining_minutes"]) == (3, "5:32", 18)
+    assert (row["phase"], row["period"], row["minute"]) == ("playing", 3, None)
     assert row["winning"] is None, "basket tidak bisa berakhir seri"
     game.update(status="Halftime", period=2, time="Half", home_team_score=61)
-    row, = at(82)["bets"]
-    assert (row["phase"], row["clock"], row["remaining_minutes"]) == ("half_time", None, 24)
+    assert at(82)["bets"][0]["phase"] == "half_time"
     game.update(status="Final", status_state="final", period=4, time="Final", home_team_score=101)
     row, = at(150)["bets"]
-    assert row["phase"] == "finished" and row["winning"] and row["clock"] is None
+    assert row["phase"] == "finished" and row["winning"]
 
 
 def test_scores_api_credits_are_only_spent_once_the_match_should_be_over(tmp_path, monkeypatch):

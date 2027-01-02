@@ -1,5 +1,5 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
-import { clockTime, count, duration } from './lib.js';
+import { count, duration } from './lib.js';
 
 export const Notice = ({ level = '', children, ...rest }) => <div className={`notice ${level}`} {...rest}>{children}</div>;
 export const Loading = ({ children }) => <p className="loading">{children}</p>;
@@ -54,9 +54,9 @@ const subscribe = (listener) => {
 export const useNow = () => useSyncExternalStore(subscribe, () => now);
 
 /* Hitung mundur ke `to`. `children` tampil setelah waktunya lewat. */
-export function Countdown({ to, before = '', digital = false, children = null }) {
+export function Countdown({ to, before = '', children = null }) {
   const left = new Date(to).getTime() - useNow();
-  return left > 0 ? <span role="timer">{before}{digital ? clockTime(left) : duration(left)}</span> : children;
+  return left > 0 ? <span role="timer">{before}{duration(left)}</span> : children;
 }
 
 export const TaskStatus = ({ task }) => (

@@ -3,6 +3,11 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import './styles.css';
 
+try {
+  const theme = localStorage.getItem('theme'); // pilihan dari tombol mode
+  if (theme) document.documentElement.dataset.theme = theme;
+} catch { /* penyimpanan diblokir: ikut setelan sistem */ }
+
 class Boundary extends Component {
   state = { error: null };
 

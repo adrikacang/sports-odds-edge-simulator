@@ -123,18 +123,20 @@ export default function Summary({ status, account, accountError, loadAccount, ap
           <div className="card">
             <h3>Taruhan menunggu hasil</h3>
             {pending.length ? (
-              <ul className="picks">
+              <ul className="picks bets">
                 {pending.map((b) => (
                   <li key={b.id}>
-                    <div>
-                      <strong>Pilih: {pickName(b)}</strong>{b.source === 'manual' && <small className="tag">manual</small>}
-                      <Fixture bet={b} live={live.bets[b.id]} />
-                      <div className="muted">{b.league} · {dateTime(b.kickoff)}</div>
-                      <IfNow live={live.bets[b.id]} />
-                    </div>
-                    <div className="amount">
-                      <strong>{money(b.stake)}</strong>
-                      <div className="muted">odds {odd(b.odds)}</div>
+                    <div className="bet-meta">{b.league} · {dateTime(b.kickoff)}</div>
+                    <Fixture bet={b} live={live.bets[b.id]} />
+                    <div className="bet-foot">
+                      <div>
+                        <strong>Pilih: {pickName(b)}</strong>{b.source === 'manual' && <small className="tag">manual</small>}
+                        <IfNow live={live.bets[b.id]} />
+                      </div>
+                      <div className="amount">
+                        <strong>{money(b.stake)}</strong>
+                        <div className="muted">odds {odd(b.odds)}</div>
+                      </div>
                     </div>
                   </li>
                 ))}
