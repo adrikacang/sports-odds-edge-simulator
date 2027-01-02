@@ -29,6 +29,7 @@ Semua endpoint berada di origin yang sama dengan halaman (`http://127.0.0.1:8000
              "default": {"soccer": "poisson", "basketball": "elo"}},
   "risk": {"min_edge": 0.04, "max_edge": 0.20, "min_confidence": 0.6, "kelly_fraction": 0.25, "max_stake_pct": 0.10,
            "max_daily_exposure_pct": 0.20, "daily_stop_loss_pct": 0.05},
+  "automation": {"daily_run": "09:00", "next_run": "2027-01-03T02:00:00Z", "online": true},
   "datasets": [
     {"key": "sample", "label": "Data sintetis (contoh)", "synthetic": true,
      "from": "2024-08-01T00:00:00Z", "to": "2026-05-30T00:00:00Z",
@@ -39,6 +40,9 @@ Semua endpoint berada di origin yang sama dengan halaman (`http://127.0.0.1:8000
 
 `odds_source` bernilai `"theoddsapi"` atau `"manual"`. `sentiment.available` false: `PERPLEXITY_API_KEY` belum diisi,
 jadi taruhan model dicatat tanpa validasi sentimen.
+
+`automation`: jadwal harian n8n berikutnya, untuk hitung mundur. Jamnya dari `app.daily_run` di `config.yaml`, bukan dibaca
+dari n8n. `online` false: n8n tidak menjawab, jadi jadwalnya tidak akan jalan.
 
 ## POST /api/backtest
 
@@ -186,10 +190,11 @@ Respons:
   "initial_bankroll": 100000, "bankroll": 100000, "open_exposure": 1700, "available": 98300,
   "today": {"date": "2027-01-01", "start_bankroll": 100000, "exposure": 1700, "realized_pnl": 0,
             "stop_loss_active": false},
-  "summary": {"n_bets": 1, "wins": 0, "losses": 0, "pending": 1, "profit": 0, "roi": null,
-              "hit_rate": null, "clv_mean": null,
+  "summary": {"n_bets": 1, "settled": 0, "wins": 0, "losses": 0, "pending": 1, "staked": 0, "profit": 0, "roi": null,
+              "hit_rate": null, "expected_wins": null, "clv_mean": null, "clv_count": 0, "clv_beat_rate": null,
               "by_source": {"model": {"n_bets": 1, "...": "..."}, "manual": {"n_bets": 0, "...": "..."}},
               "vetoed": {"n_bets": 0, "wins": 0, "losses": 0, "pending": 0, "roi": null}},
+  "equity": [{"t": "2027-01-01T09:00:00Z", "bankroll": 100000}],
   "bets": [
     {"id": 1, "match_id": "...", "decided_at": "2027-01-01T09:00:00Z", "kickoff": "2027-01-02T15:00:00Z",
      "league": "EPL", "sport": "soccer", "home": "A", "away": "B", "selection": "home", "odds": 1.9,
@@ -202,6 +207,66 @@ Respons:
 `status`: `pending`, `won`, `lost`, `void`. `source`: `model` atau `manual`; `summary.by_source` memisahkan hasil
 keduanya agar pilihan manual tidak ikut menilai model. `summary.vetoed`: taruhan model yang ditolak sentimen dan hasilnya
 andai tetap dipasang dengan jumlah sama rata.
+
+- `staked`, `profit`, `roi`, `hit_rate`: hanya taruhan yang sudah selesai (`settled`).
+- `expected_wins`: jumlah kemenangan bila peluang model benar; null bila ada taruhan selesai tanpa peluang model.
+- `clv_mean`, `clv_count`, `clv_beat_rate`: semua taruhan yang punya closing odds, termasuk yang masih menunggu. Sebelum
+  kickoff, closing odds masih sementara.
+- `equity`: bankroll sesudah tiap taruhan selesai, menurut waktu kickoff; kosong bila belum ada yang selesai.
+
+## GET /api/analytics
+
+Kinerja dan seluruh riwayat taruhan tiap akun, yang aktif lebih dulu. Akun arsip tanpa taruhan tidak disertakan.
+
+```json
+{
+  "generated_at": "2027-01-02T15:00:00Z",
+  "accounts": [
+    {"id": 2, "active": true, "created_at": "2027-01-01T18:05:00Z", "initial_bankroll": 1000000, "bankroll": 1025874,
+     "summary": {"n_bets": 9, "...": "...", "roi_ci_low": -1.0, "roi_ci_high": 0.58, "clv_fair_mean": -0.04,
+                 "max_drawdown": 0.02},
+     "verdict": {"level": "warning", "title": "Sampel terlalu kecil untuk disimpulkan", "detail": "..."},
+     "equity": [{"t": "2027-01-01T18:54:00Z", "bankroll": 1000000}],
+     "daily": [{"date": "2027-01-02", "settled": 3, "wins": 2, "losses": 1, "profit": 25874, "...": "...",
+                "bankroll": 1025874}],
+     "groups": {"source": [{"key": "model", "...": "..."}], "league": [], "selection": [], "odds": []},
+     "vetoed": {"n_bets": 0, "wins": 0, "losses": 0, "pending": 0, "roi": null},
+     "bets": []}
+  ]
+}
+```
+
+- `summary`, `daily`, dan isi `groups` memakai kolom yang sama dengan `account.summary`; `bets` sama dengan `account.bets`,
+  tetapi urut dari kickoff terbaru.
+- `verdict` null bila belum ada taruhan yang selesai. `roi_ci_*`: rentang 95% (bootstrap), null bila kurang dari dua.
+- `daily.date`: tanggal laga menurut `status.timezone`, terbaru dulu.
+
+## GET /api/live
+
+Skor berjalan untuk taruhan yang laganya sudah mulai, di akun aktif. Hanya tampilan: ledger tidak berubah dan kredit The Odds
+API tidak terpakai. Server menyimpan jawabannya `refresh_seconds` detik per liga, jadi memanggil lebih sering tidak ada gunanya.
+
+```json
+{
+  "generated_at": "2027-01-02T16:20:00Z", "refresh_seconds": 60, "errors": [],
+  "bets": [
+    {"bet_id": 15, "match_id": "EPL:20270102:sunderland-vs-hull-city", "phase": "second_half",
+     "home_score": 1, "away_score": 0, "minute": 62, "minute_official": true, "ends_at": "2027-01-02T16:55:00Z",
+     "remaining_minutes": null, "period": null, "clock": null, "source": "FPL",
+     "winning": false, "pnl_if_now": -23600, "as_of": "2027-01-02T16:20:00Z"}
+  ]
+}
+```
+
+- `phase`: `scheduled` (jamnya lewat, sumbernya belum mencatat kickoff), `first_half`, `half_time`, `second_half`,
+  `extra_time`, `playing` (basket), `finished`, `stopped` (ditunda atau dihentikan), `ended` (tanpa skor langsung dan
+  seharusnya sudah selesai).
+- Sepak bola: `ends_at` = perkiraan peluit akhir, null saat tinggal waktu tambahan. `minute_official` false: menitnya
+  diperkirakan dari jam kickoff.
+- Basket: `period`, `clock`, dan `remaining_minutes` (sisa waktu main, bukan waktu nyata).
+- `source` null: laga itu tidak punya skor langsung. Laga yang mulai lebih dari 4 jam lalu tidak dicari lagi.
+- `winning` dan `pnl_if_now`: hasil taruhan bila laga berakhir dengan skor itu; null bila skornya tidak bisa dipakai menilai
+  (belum ada, atau sudah termasuk perpanjangan waktu sepak bola).
 
 ## POST /api/check-scores
 

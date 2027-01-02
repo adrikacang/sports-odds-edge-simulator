@@ -6,6 +6,7 @@ Dipakai bersama oleh halaman web, Odds Service (n8n), Decision API, MCP server, 
 from __future__ import annotations
 
 import math
+import os
 import threading
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -21,12 +22,14 @@ from ..data_sources.history import (
     HistoryStore, fixture_key, make_match, merge_matches, season_part, season_start_year,
 )
 from ..data_sources.http import Fetch, SourceError, http_fetch
+from ..data_sources.live_scores import REFRESH_SECONDS, STOPPED, LiveScore, LiveScores, live_state
 from ..data_sources.odds_providers import ApifyOdds, TheOddsApi
 from ..decision.engine import MANUAL as MANUAL_BET
 from ..decision.engine import SENTIMENT, DecisionEngine
 from ..decision.risk import DayState
+from ..evaluation.paper import account_report, clv_of, equity_curve, source_of, summarize_bets
 from ..export.excel import PROPOSED, read_odds_sheet, write_picks_workbook
-from ..ledger.db import SETTLED, DecisionRow, Ledger
+from ..ledger.db import DecisionRow, Ledger
 from ..models import AVAILABLE, build_model, default_model, model_confidence
 from ..models.base import Prediction
 from ..models.cross_league import CrossLeagueModel
@@ -38,6 +41,7 @@ from ..tournament.champions_league import forecast, read_season
 log = get_logger("live")
 
 MANUAL = "manual"
+_LIVE_WINDOW = timedelta(hours=4)  # sesudah itu skor langsung tidak dicari lagi
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -71,6 +75,7 @@ class LiveService:
         self.fetch = fetch or http_fetch
         self.ledger = ledger or Ledger(self.settings.database_url())
         self.history = history or HistoryStore(self.settings, fetch=self.fetch, now=self.now)
+        self.live_scores = LiveScores(self.history)
         gate = self.settings.sentiment
         self.engine = DecisionEngine(self.settings.risk, gate.max_gap if gate.enabled else None)
         self._harness = harness
@@ -390,7 +395,7 @@ class LiveService:
             "odds": odds, "evaluation": evaluation,
             "bet": None if bet is None else {"id": bet.id, "selection": bet.selection, "odds": bet.odds,
                                              "stake": bet.stake, "status": bet.status,
-                                             "source": self._bet_source(bet)},
+                                             "source": source_of(bet)},
         }
 
     def upcoming_matches(self, league: str, days: float) -> list[Match]:
@@ -704,7 +709,7 @@ class LiveService:
         open_exposure = self.ledger.open_exposure(row.id)
         state = self.ledger.day_state(row.id, now, self.settings.app.timezone)
         bets = self.ledger.decisions(row.id, action="bet")
-        sources = {name: [b for b in bets if self._bet_source(b) == name] for name in ("model", MANUAL_BET)}
+        sources = {name: [b for b in bets if source_of(b) == name] for name in ("model", MANUAL_BET)}
         return {
             "initial_bankroll": row.initial_bankroll,
             "bankroll": equity,
@@ -713,28 +718,31 @@ class LiveService:
             "today": {"date": state.day.isoformat(), "start_bankroll": state.start_bankroll,
                       "exposure": state.exposure, "realized_pnl": state.realized_pnl,
                       "stop_loss_active": state.stop_loss_active(self.settings.risk)},
-            "summary": {**self._summary(bets),
-                        "by_source": {name: self._summary(group) for name, group in sources.items()},
+            "summary": {**summarize_bets(bets),
+                        "by_source": {name: summarize_bets(group) for name, group in sources.items()},
                         "vetoed": self._vetoed(row.id, bets)},
+            "equity": self._times(equity_curve(row, bets), "t"),
             "bets": [self._bet_view(b) for b in reversed(bets)],
         }
 
     @staticmethod
-    def _bet_source(b: DecisionRow) -> str:
-        return MANUAL_BET if b.reason_code == MANUAL_BET else "model"
+    def _times(rows: list[dict], key: str) -> list[dict]:
+        return [{**row, key: _iso(row[key])} for row in rows]
 
-    @staticmethod
-    def _summary(bets: list[DecisionRow]) -> dict:
-        done = [b for b in bets if b.status in SETTLED]
-        wins = sum(b.status == "won" for b in done)
-        staked = sum(b.stake for b in done)
-        profit = sum(b.pnl or 0.0 for b in done)
-        clvs = [b.odds / b.closing_odds - 1 for b in bets if b.closing_odds and b.status != "void"]
-        return {"n_bets": len(bets), "wins": wins, "losses": len(done) - wins,
-                "pending": sum(b.status == "pending" for b in bets), "profit": profit,
-                "roi": profit / staked if staked else None,
-                "hit_rate": wins / len(done) if done else None,
-                "clv_mean": sum(clvs) / len(clvs) if clvs else None}
+    def analytics(self) -> dict:
+        """Kinerja dan seluruh riwayat taruhan tiap akun, yang aktif lebih dulu."""
+        self.account_row()  # akun pertama dibuat bila belum ada
+        zone = ZoneInfo(self.settings.app.timezone)
+        accounts = []
+        for row in self.ledger.accounts("paper"):
+            bets = self.ledger.decisions(row.id, action="bet")
+            if row.archived and not bets:
+                continue
+            report = account_report(row, bets, zone)
+            accounts.append({**report, "created_at": _iso(row.created_at), "equity": self._times(report["equity"], "t"),
+                             "vetoed": self._vetoed(row.id, bets),
+                             "bets": [self._bet_view(b) for b in sorted(bets, key=lambda b: (b.kickoff, b.id), reverse=True)]})
+        return {"generated_at": _iso(self.now()), "accounts": accounts}
 
     def _vetoed(self, account_id: int, bets: list[DecisionRow]) -> dict:
         """Taruhan model yang ditolak sentimen, dan hasilnya andai tetap dipasang dengan jumlah sama rata."""
@@ -753,16 +761,16 @@ class LiveService:
         return {"n_bets": len(latest), "wins": wins, "losses": len(profits) - wins,
                 "pending": len(latest) - len(profits), "roi": sum(profits) / len(profits) if profits else None}
 
-    @classmethod
-    def _bet_view(cls, b: DecisionRow) -> dict:
+    @staticmethod
+    def _bet_view(b: DecisionRow) -> dict:
         return {
             "id": b.id, "match_id": b.match_id, "decided_at": _iso(b.decided_at), "kickoff": _iso(b.kickoff),
             "league": b.league, "sport": b.sport, "home": b.home_team, "away": b.away_team,
             "selection": b.selection, "odds": b.odds, "closing_odds": b.closing_odds,
-            "clv": b.odds / b.closing_odds - 1 if b.closing_odds else None,
+            "clv": clv_of(b),
             "p_model": b.p_model, "edge": b.edge, "stake": b.stake, "status": b.status,
             "score": None if b.home_score is None else f"{b.home_score}-{b.away_score}",
-            "pnl": b.pnl, "alasan": b.reason, "source": cls._bet_source(b),
+            "pnl": b.pnl, "alasan": b.reason, "source": source_of(b),
         }
 
     def reset_account(self, initial_bankroll: float) -> dict:
@@ -770,6 +778,30 @@ class LiveService:
             raise ValueError("Modal awal harus lebih dari 0.")
         self.ledger.reset_account(initial_bankroll, self.now())
         return self.account()
+
+    # ================================================================ skor langsung
+    def live(self) -> dict:
+        """Skor berjalan untuk taruhan yang laganya sudah mulai. Hanya tampilan: ledger tidak berubah."""
+        now = self.now()
+        started = sorted((b for b in self._bets(self.account_row().id) if b.status == "pending" and b.kickoff <= now),
+                         key=lambda b: (b.kickoff, b.id))
+        scores, errors = self.live_scores.find(
+            self._bet_match(b) for b in started if now - b.kickoff <= _LIVE_WINDOW)
+        return {"generated_at": _iso(now), "refresh_seconds": REFRESH_SECONDS, "errors": errors,
+                "bets": [self._live_view(b, scores.get(b.match_id), now) for b in started]}
+
+    def _live_view(self, bet: DecisionRow, score: LiveScore | None, now: datetime) -> dict:
+        state = live_state(self._bet_match(bet), score, now)
+        if score is None and now - bet.kickoff > self.settings.backtest.duration(Sport(bet.sport)):
+            state |= {"phase": "ended", "minute": None, "ends_at": None}
+        won = pnl = None
+        if score and score.regulation and score.phase != STOPPED and None not in (score.home, score.away):
+            result = self._bet_match(bet, score.home, score.away).result
+            if bet.sport == Sport.SOCCER.value or result != "draw":  # basket tidak bisa berakhir seri
+                won = bet.selection == result
+                pnl = round(bet.stake * (bet.odds - 1) if won else -bet.stake, 2)
+        return {"bet_id": bet.id, "match_id": bet.match_id, **state, "ends_at": _iso(state["ends_at"]),
+                "winning": won, "pnl_if_now": pnl, "as_of": _iso(score.at) if score else None}
 
     # ================================================================ skor & closing
     def _settle(self, bet_match: Match) -> list[dict]:
@@ -815,8 +847,10 @@ class LiveService:
             except (SourceError, KeyError, ValueError) as exc:
                 errors.append(f"{league}: {exc}")
                 results = [m for m in self.history.load(league).matches if m.finished]
+            # The Odds API memakai kredit, jadi baru ditanya bila laganya memang sudah seharusnya selesai.
             if any(self._final_after_90(league, b) for b in bets
-                   if not find_match(results, b.home_team, b.away_team, b.kickoff)):
+                   if b.kickoff + self.settings.backtest.duration(Sport(b.sport)) <= now
+                   and not find_match(results, b.home_team, b.away_team, b.kickoff)):
                 results += self._api_scores(league, errors)
             for bet in bets:
                 found = find_match(results, bet.home_team, bet.away_team, bet.kickoff)
@@ -1023,6 +1057,20 @@ class LiveService:
                             "updated_at": info["updated_at"], "message": job.get("message") or info["note"]}
         return {"leagues": leagues}
 
+    def _automation(self) -> dict:
+        """Jadwal harian n8n berikutnya (untuk hitung mundur di dashboard) dan apakah n8n sedang menyala."""
+        local = self.now().astimezone(ZoneInfo(self.settings.app.timezone))
+        hour, minute = map(int, self.settings.app.daily_run.split(":"))
+        run = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if run <= local:
+            run += timedelta(days=1)
+        try:
+            self.fetch(f"{os.getenv('N8N_URL') or 'http://127.0.0.1:5678'}/healthz", timeout=2.0)
+            online = True
+        except SourceError:
+            online = False
+        return {"daily_run": self.settings.app.daily_run, "next_run": _iso(run), "online": online}
+
     def status(self) -> dict:
         from ..news.harness import llm_status
 
@@ -1035,6 +1083,7 @@ class LiveService:
             "currency": self.settings.app.currency,
             "timezone": self.settings.app.timezone,
             "initial_bankroll": self.settings.app.initial_bankroll,
+            "automation": self._automation(),
             "leagues": [
                 {"key": key, "name": cfg.name, "sport": cfg.sport.value, "market": cfg.sport.market,
                  "odds_source": "theoddsapi" if self.provider(key) else MANUAL,

@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react';
 import { Outcome, ScoreActions } from '../actions.jsx';
-import { STATUS, api, count, dateTime, downloadCsv, money, odd, pct, pickName, signedMoney, signedPct, tone } from '../lib.js';
+import { Fixture, IfNow, LiveNote } from '../live.jsx';
+import { BET_CSV, SOURCE, STATUS, api, count, dateTime, downloadCsv, money, odd, pct, pickName, signedMoney, signedPct, tone } from '../lib.js';
 import { Empty, ErrorBox, Loading, Notice, Table, TaskStatus, Tile, useTask } from '../ui.jsx';
 
-const CSV = ['id', 'match_id', 'decided_at', 'kickoff', 'league', 'sport', 'home', 'away', 'selection', 'odds', 'closing_odds', 'clv', 'p_model', 'edge', 'stake', 'status', 'score', 'pnl', 'alasan', 'source'];
-
-function ScoreForm({ bet, onDone }) {
+function ScoreForm({ bet, live, onDone }) {
   const task = useTask();
   const [home, setHome] = useState('');
   const [away, setAway] = useState('');
@@ -23,7 +22,11 @@ function ScoreForm({ bet, onDone }) {
   );
   return (
     <form className="score-row" onSubmit={submit}>
-      <p><strong>{bet.home} vs {bet.away}</strong><br /><span className="muted">{dateTime(bet.kickoff)}</span></p>
+      <div className="score-match">
+        <Fixture bet={bet} live={live} />
+        <div className="muted">{dateTime(bet.kickoff)}</div>
+        <IfNow live={live} />
+      </div>
       {input('Tuan rumah', bet.home, home, setHome)}
       {input('Tandang', bet.away, away, setAway)}
       <button type="submit" disabled={task.busy}>Simpan skor</button>
@@ -32,7 +35,7 @@ function ScoreForm({ bet, onDone }) {
   );
 }
 
-export default function Scores({ status, account, accountError, loadAccount, applyAccount, onReset }) {
+export default function Scores({ status, account, accountError, loadAccount, applyAccount, onReset, live }) {
   const [filter, setFilter] = useState('');
   const [manual, setManual] = useState(null);
   const [notice, setNotice] = useState('');
@@ -43,7 +46,8 @@ export default function Scores({ status, account, accountError, loadAccount, app
 
   const all = (account && account.bets) || [];
   const bets = all.filter((b) => !filter || b.status === filter);
-  const pending = [...new Map(all.filter((b) => b.status === 'pending').map((b) => [b.match_id, b])).values()];
+  const pending = [...new Map(all.filter((b) => b.status === 'pending').map((b) => [b.match_id, b])).values()]
+    .sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff));
   const sum = (account && account.summary) || {};
   const today = (account && account.today) || {};
 
@@ -95,8 +99,9 @@ export default function Scores({ status, account, accountError, loadAccount, app
               <h3>Input skor manual</h3>
               <p className="muted">Isi hanya skor yang sudah pasti. Sepak bola: skor menit ke-90, tanpa perpanjangan waktu dan adu penalti. Basket: skor akhir, termasuk overtime.</p>
               {pending.map((bet) => (
-                <ScoreForm key={bet.match_id} bet={bet} onDone={(res) => { setManual(res); applyAccount(res.account); }} />
+                <ScoreForm key={bet.match_id} bet={bet} live={live.bets[bet.id]} onDone={(res) => { setManual(res); applyAccount(res.account); }} />
               ))}
+              <LiveNote live={live} />
             </div>
           )}
 
@@ -109,7 +114,7 @@ export default function Scores({ status, account, accountError, loadAccount, app
                   {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
               </label>
-              <button type="button" disabled={!bets.length} onClick={() => downloadCsv('taruhan-virtual.csv', CSV, bets)}>Ekspor CSV</button>
+              <button type="button" disabled={!bets.length} onClick={() => downloadCsv('taruhan-virtual.csv', BET_CSV, bets)}>Ekspor CSV</button>
             </div>
             {!bets.length ? (
               <Empty>{all.length ? 'Tidak ada taruhan dengan status ini.' : 'Belum ada taruhan virtual. Pasang dari halaman Laga Mendatang.'}</Empty>
@@ -119,7 +124,7 @@ export default function Scores({ status, account, accountError, loadAccount, app
                 { label: 'Liga', get: (b) => b.league },
                 { label: 'Laga', get: (b) => `${b.home} vs ${b.away}` },
                 { label: 'Pilihan', get: pickName },
-                { label: 'Asal', get: (b) => (b.source === 'manual' ? 'Manual' : 'Model') },
+                { label: 'Asal', get: (b) => SOURCE[b.source] },
                 { label: 'Odds', num: true, get: (b) => odd(b.odds) },
                 { label: 'Closing', num: true, get: (b) => odd(b.closing_odds) },
                 { label: 'CLV', num: true, get: (b) => signedPct(b.clv) },

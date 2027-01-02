@@ -1,6 +1,6 @@
 /* Grafik SVG ringan. Warna diatur lewat kelas CSS agar mengikuti mode gelap. */
 import { useEffect, useRef, useState } from 'react';
-import { compact, count, isNum, money, pct } from './lib.js';
+import { compact, count, dateTime, formatTime, isNum, money, pct } from './lib.js';
 import { Empty } from './ui.jsx';
 
 function useWidth() {
@@ -118,6 +118,20 @@ export function LineChart({ points, baseline, xFormat, tip, label }) {
 }
 
 export const bankrollTip = (format) => (p) => `${format(p.x)} · ${money(p.y)}`;
+
+const DAY = { day: '2-digit', month: 'short' };
+const DAY_HOUR = { ...DAY, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+
+/* Bankroll akun setelah tiap taruhan selesai. Rentang di bawah 4 hari memakai jam, agar label tanggalnya tidak berulang. */
+export function BankrollCurve({ account }) {
+  const points = account.equity.map((p) => ({ x: Date.parse(p.t), y: p.bankroll }));
+  if (!points.length) return <Empty>Belum ada taruhan yang selesai.</Empty>;
+  const short = points[points.length - 1].x - points[0].x < 4 * 24 * 60 * 60 * 1000;
+  return (
+    <LineChart points={points} baseline={account.initial_bankroll} label="Grafik bankroll setelah tiap taruhan selesai"
+      xFormat={(x) => formatTime(x, short ? DAY_HOUR : DAY)} tip={bankrollTip(dateTime)} />
+  );
+}
 
 export function CalibrationChart({ calibration }) {
   const [ref, width] = useWidth();

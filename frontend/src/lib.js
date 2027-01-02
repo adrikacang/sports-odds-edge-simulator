@@ -1,6 +1,7 @@
 /* Format, API, dan CSV. */
 export const SEL = { home: 'Tuan rumah', draw: 'Seri', away: 'Tandang' };
 export const STATUS = { pending: 'Menunggu', won: 'Menang', lost: 'Kalah', void: 'Batal' };
+export const SOURCE = { model: 'Model', manual: 'Manual' };
 export const MODEL = { poisson: 'Poisson', elo: 'Elo', logistic: 'Regresi logistik' };
 
 let timeZone = 'Asia/Jakarta';
@@ -16,7 +17,7 @@ const nfCompact = nf({ notation: 'compact', maximumFractionDigits: 2 });
 
 export const money = (v) => (isNum(v) ? `${v < 0 ? '−' : ''}Rp\u00A0${nfInt.format(Math.abs(v))}` : '–');
 export const signedMoney = (v) => (isNum(v) && v > 0 ? `+${money(v)}` : money(v));
-export const pct = (v) => (isNum(v) ? `${nf1.format(v * 100)}%` : '–');
+export const pct = (v) => (isNum(v) ? `${v < 0 ? '−' : ''}${nf1.format(Math.abs(v) * 100)}%` : '–');
 export const signedPct = (v) => (isNum(v) && v > 0 ? `+${pct(v)}` : pct(v));
 export const odd = (v) => (isNum(v) ? nf2.format(v) : '–');
 export const dec1 = (v) => (isNum(v) ? nf1.format(v) : '–');
@@ -35,6 +36,28 @@ export const dateOnly = (v) => formatTime(v, { day: '2-digit', month: 'short', y
 
 /* Nama tim yang dipilih, atau "Seri". */
 export const pickName = (bet) => (bet.selection === 'home' ? bet.home : bet.selection === 'away' ? bet.away : SEL[bet.selection] || bet.selection || '–');
+
+/* Kolom ekspor riwayat taruhan virtual. */
+export const BET_CSV = ['id', 'match_id', 'decided_at', 'kickoff', 'league', 'sport', 'home', 'away', 'selection', 'odds', 'closing_odds', 'clv', 'p_model', 'edge', 'stake', 'status', 'score', 'pnl', 'alasan', 'source'];
+
+const timeParts = (ms) => {
+  const total = Math.ceil(ms / 1000);
+  return [Math.floor(total / 86400), Math.floor(total / 3600) % 24, Math.floor(total / 60) % 60, total % 60];
+};
+
+/* "2 hari 3 jam" atau "1 jam 18 menit 5 detik". */
+export function duration(ms) {
+  const [d, h, m, s] = timeParts(ms);
+  if (d) return `${d} hari ${h} jam`;
+  return [h && `${h} jam`, (h || m) && `${m} menit`, `${s} detik`].filter(Boolean).join(' ');
+}
+
+/* "1:38:20" atau "14:05". */
+export function clockTime(ms) {
+  const [d, h, m, s] = timeParts(ms);
+  const two = (v) => String(v).padStart(2, '0');
+  return d || h ? `${d * 24 + h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+}
 
 export async function api(path, body) {
   const init = body === undefined

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SEL, STATUS, api, count, dateTime, dec1, isNum, loadingDataText, money, odd, pct, signedPct, waitForLeagueData } from '../lib.js';
-import { Empty, ErrorBox, List, Loading, Notice, TaskStatus, useTask } from '../ui.jsx';
+import { Countdown, Empty, ErrorBox, List, Loading, Notice, TaskStatus, useTask } from '../ui.jsx';
 
 /* Evaluasi model bila laga ini layak dipasang menurut aturan, selain itu null. */
 const suggestion = (match) => (match.evaluation && match.evaluation.action === 'bet' ? match.evaluation : null);
@@ -99,7 +99,7 @@ function MatchCard({ match, draft, onDraft, onSaved, pick, onPick, risk }) {
       <div className="match-head">
         <div>
           <h3>{title}</h3>
-          <div className="muted">{dateTime(match.kickoff)} · keyakinan {pct(match.confidence)}</div>
+          <div className="muted">{dateTime(match.kickoff)} · <Countdown to={match.kickoff} before="mulai dalam ">sudah mulai, tidak bisa dipasang lagi</Countdown> · keyakinan {pct(match.confidence)}</div>
         </div>
         {match.bet && (
           <span className="badge">

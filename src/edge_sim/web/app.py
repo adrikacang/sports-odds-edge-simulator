@@ -140,6 +140,14 @@ def create_app(service: LiveService | None = None) -> FastAPI:
     def account():
         return get().account()
 
+    @app.get("/api/live")
+    def live():
+        return get().live()
+
+    @app.get("/api/analytics")
+    def analytics():
+        return get().analytics()
+
     @app.post("/api/account/reset")
     def reset(body: ResetRequest):
         return get().reset_account(body.initial_bankroll)

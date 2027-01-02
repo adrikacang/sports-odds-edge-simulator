@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
+import { clockTime, count, duration } from './lib.js';
 
 export const Notice = ({ level = '', children, ...rest }) => <div className={`notice ${level}`} {...rest}>{children}</div>;
 export const Loading = ({ children }) => <p className="loading">{children}</p>;
@@ -33,6 +34,29 @@ export function useTask() {
   const fail = (message) => setState({ busy: false, label: '', error: new Error(message) });
   const clear = () => setState((s) => (s.busy ? s : { busy: false, label: '', error: null }));
   return { ...state, run, fail, clear };
+}
+
+/* Satu detak per detik untuk semua hitung mundur di halaman. */
+const listeners = new Set();
+let now = Date.now();
+let ticking = null;
+const subscribe = (listener) => {
+  listeners.add(listener);
+  if (!ticking) {
+    now = Date.now();
+    ticking = setInterval(() => { now = Date.now(); listeners.forEach((notify) => notify()); }, 1000);
+  }
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) { clearInterval(ticking); ticking = null; }
+  };
+};
+export const useNow = () => useSyncExternalStore(subscribe, () => now);
+
+/* Hitung mundur ke `to`. `children` tampil setelah waktunya lewat. */
+export function Countdown({ to, before = '', digital = false, children = null }) {
+  const left = new Date(to).getTime() - useNow();
+  return left > 0 ? <span role="timer">{before}{digital ? clockTime(left) : duration(left)}</span> : children;
 }
 
 export const TaskStatus = ({ task }) => (
@@ -70,5 +94,23 @@ export function Table({ caption, columns, rows, rowKey, className }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+/* Tabel panjang yang dibagi per halaman. */
+export function PagedTable({ rows, unit, size = 25, ...table }) {
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const at = Math.min(page, pages - 1); // saringan bisa memendekkan daftarnya
+  const total = `${count(rows.length)} ${unit}`;
+  return (
+    <>
+      <Table {...table} rows={rows.slice(at * size, (at + 1) * size)} />
+      <div className="pager">
+        {pages > 1 && <button type="button" disabled={at === 0} onClick={() => setPage(at - 1)}>Sebelumnya</button>}
+        <span className="muted" aria-live="polite">{pages > 1 ? `Halaman ${at + 1} dari ${pages} (${total})` : total}</span>
+        {pages > 1 && <button type="button" disabled={at === pages - 1} onClick={() => setPage(at + 1)}>Berikutnya</button>}
+      </div>
+    </>
   );
 }

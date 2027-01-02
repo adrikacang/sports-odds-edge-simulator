@@ -225,6 +225,11 @@ class Ledger:
                 s.commit()
             return self.create_account(kind, kind, initial_bankroll, now)
 
+    def accounts(self, kind: str) -> list[AccountRow]:
+        """Semua akun jenis ini, termasuk yang diarsipkan; terbaru dulu."""
+        with self.session() as s:
+            return list(s.scalars(select(AccountRow).where(AccountRow.kind == kind).order_by(AccountRow.id.desc())))
+
     def account(self, account_id: int) -> AccountRow:
         with self.session() as s:
             row = s.get(AccountRow, account_id)

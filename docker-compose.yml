@@ -12,6 +12,7 @@ x-app: &app
     DATABASE_URL: postgresql+psycopg://edge:${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}@db:5432/edge
     EDGE_SIM_ALLOWED_HOSTS: 127.0.0.1,localhost,web,odds,decision,news
     OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://ollama:11434}
+    N8N_URL: http://n8n:5678  # dashboard memeriksa apakah n8n menyala
     TZ: Asia/Jakarta
   volumes:
     - ./config.yaml:/app/config.yaml:ro

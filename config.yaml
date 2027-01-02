@@ -2,6 +2,7 @@
 app:
   mode: simulation            # satu-satunya mode yang didukung
   timezone: Asia/Jakarta      # batas "hari" untuk eksposur dan stop-loss harian
+  daily_run: "09:00"          # jam jadwal harian n8n, untuk hitung mundur di dashboard (jadwalnya sendiri diatur di n8n)
   initial_bankroll: 1000000   # modal virtual
   currency: IDR
   data_dir: data

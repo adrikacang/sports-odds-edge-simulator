@@ -41,11 +41,11 @@ OPENFOOTBALL_URL = "https://raw.githubusercontent.com/openfootball/football.json
 OPENFOOTBALL_CUP_URL = "https://raw.githubusercontent.com/openfootball/champions-league/master/{season}/{file}.txt"
 THESPORTSDB_URL = "https://www.thesportsdb.com/api/v1/json/{key}/eventsround.php"
 BALLDONTLIE_URL = "https://api.balldontlie.io/v1/games"
-_NEW_YORK = ZoneInfo("America/New_York")
+NEW_YORK = ZoneInfo("America/New_York")
 _SAFE_KEY = re.compile(r"[A-Za-z0-9_-]+")  # kode liga dipakai sebagai nama berkas
 # TheSportsDB menulis batas 30 permintaan/menit, tetapi permintaan ke-13 dalam semenit sudah diblokir 2 menit.
 _SPORTSDB_PAUSE = 5.5
-_SPORTSDB_GATE = threading.Lock()  # batas itu berlaku untuk semua liga sekaligus
+SPORTSDB_GATE = threading.Lock()  # batas itu berlaku untuk semua liga sekaligus
 _STRENGTH_MAX_AGE = timedelta(days=3)  # kekuatan klub berubah pelan, jadi liga pendukung cukup disegarkan sesekali
 
 # Kompetisi UEFA di TheSportsDB: ronde 1-8 (kualifikasi dan fase liga), lalu kode khusus tiap babak gugur.
@@ -53,7 +53,7 @@ _STRENGTH_MAX_AGE = timedelta(days=3)  # kekuatan klub berubah pelan, jadi liga 
 _LEAGUE_ROUNDS = range(1, 9)
 _KNOCKOUT_ROUNDS = {32: (1, 28), 16: (2, 25), 125: (3, 15), 150: (4, 12), 200: (5, 4)}
 _FINAL_ROUND = "200"
-_EXTRA_TIME = {"AET", "AP", "PEN"}  # selesai lewat perpanjangan waktu atau adu penalti
+EXTRA_TIME = {"AET", "AP", "PEN"}  # selesai lewat perpanjangan waktu atau adu penalti
 _KNOCKOUT_MONTHS = range(2, 7)  # babak gugur: Februari sampai Juni
 
 
@@ -127,7 +127,7 @@ def make_match(league: str, sport: Sport, kickoff: datetime, home: str, away: st
     home, away = canonical_team(home, sport.value), canonical_team(away, sport.value)
     kickoff = to_utc(kickoff)
     # Tanggal laga NBA memakai waktu New York: dua laga kandang beruntun bisa jatuh pada tanggal UTC yang sama.
-    day = kickoff.astimezone(_NEW_YORK) if sport is Sport.BASKETBALL else kickoff
+    day = kickoff.astimezone(NEW_YORK) if sport is Sport.BASKETBALL else kickoff
     return Match(
         match_id=make_match_id(league, day, home, away), league=league, sport=sport, kickoff=kickoff,
         home_team=home, away_team=away, home_score=home_score, away_score=away_score,
@@ -496,7 +496,7 @@ class HistoryStore:
                     if stored is not None and not self._stale_round(stored, number):
                         items = stored["events"]
                     else:
-                        with _SPORTSDB_GATE:
+                        with SPORTSDB_GATE:
                             text = self._get(THESPORTSDB_URL.format(key=key), errors, pause=_SPORTSDB_PAUSE,
                                              params={"id": cfg.thesportsdb_id, "s": season, "r": number})
                         if text is None:
@@ -524,7 +524,7 @@ class HistoryStore:
                     undated.add(pairing(str(event.get("strHomeTeam")), str(event.get("strAwayTeam")),
                                         season_part(cfg.sport, day, cfg.cup)))
                     continue
-                match = self._sportsdb_match(league, cfg, event)
+                match = self.sportsdb_match(league, cfg, event)
                 if match:
                     season_matches.append((match, event))
             if cfg.cup:
@@ -550,7 +550,7 @@ class HistoryStore:
         """TheSportsDB mencatat skor sesudah perpanjangan waktu; ubah ke skor 90 menit dan catat siapa yang lolos."""
         results = []
         for match, event in items:
-            if str(event.get("strStatus") or "").upper() not in _EXTRA_TIME or not match.finished:
+            if str(event.get("strStatus") or "").upper() not in EXTRA_TIME or not match.finished:
                 results.append(match)
                 continue
             first = next((m for m, _ in items if m.finished and slug(m.home_team) == slug(match.away_team)
@@ -595,13 +595,13 @@ class HistoryStore:
                 limits.append(timedelta(days=3 if distance <= timedelta(days=30) else 5 + number % 5))
         return bool(limits) and age > min(limits)
 
-    def _sportsdb_match(self, league: str, cfg: LeagueCfg, event: dict) -> Match | None:
+    def sportsdb_match(self, league: str, cfg: LeagueCfg, event: dict) -> Match | None:
         try:
             stamp = event.get("strTimestamp") or f"{event['dateEvent']}T{event.get('strTime') or '12:00:00'}"
             kickoff = to_utc(datetime.fromisoformat(stamp.replace("Z", "+00:00")))
             status = str(event.get("strStatus") or "").upper()
             home_score, away_score = _int(event.get("intHomeScore")), _int(event.get("intAwayScore"))
-            final = status in {"FT", "MATCH FINISHED"} | _EXTRA_TIME or (
+            final = status in {"FT", "MATCH FINISHED"} | EXTRA_TIME or (
                 not status and kickoff < self.now() - timedelta(hours=6))
             if not final:
                 home_score = away_score = None
@@ -643,7 +643,7 @@ class HistoryStore:
                     break
                 payload = json.loads(text)
                 for game in payload.get("data", []):
-                    match = self._balldontlie_match(league, cfg, game)
+                    match = self.balldontlie_match(league, cfg, game)
                     if match:
                         matches.append(match)
                 cursor = (payload.get("meta") or {}).get("next_cursor")
@@ -658,7 +658,7 @@ class HistoryStore:
                 marker.write_text(self.now().isoformat(), encoding="utf-8")
         return matches, windows
 
-    def _balldontlie_match(self, league: str, cfg: LeagueCfg, game: dict) -> Match | None:
+    def balldontlie_match(self, league: str, cfg: LeagueCfg, game: dict) -> Match | None:
         try:
             if game.get("postponed"):
                 return None
@@ -667,7 +667,7 @@ class HistoryStore:
                 kickoff = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
             else:  # tanpa jam: anggap 19:30 waktu New York
                 kickoff = datetime.fromisoformat(game["date"][:10]).replace(
-                    hour=19, minute=30, tzinfo=_NEW_YORK)
+                    hour=19, minute=30, tzinfo=NEW_YORK)
             final = game.get("status_state") == "final" or str(game.get("status", "")).startswith("Final")
             return make_match(
                 league, cfg.sport, kickoff, game["home_team"]["full_name"], game["visitor_team"]["full_name"],

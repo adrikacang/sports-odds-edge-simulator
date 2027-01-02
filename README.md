@@ -73,7 +73,7 @@ Opsi `picks`:
 
 **Perhatikan:** tanpa `--no-record`, pilihan langsung dicatat sebagai taruhan virtual di ledger (status `dicatat`, lalu `menunggu hasil` setelah laga mulai). Daftar yang kosong adalah hasil yang wajar: tidak ada laga yang lolos aturan (edge 4-20%, confidence minimal 0,6, sentimen berita, dan batas risiko).
 
-**Mengganti modal atau batas taruhan** (sekarang modal Rp1.000.000, minimum Rp5.000 dan maksimum 10% modal per taruhan, 20% per hari): ubah `initial_bankroll`, `min_stake`, `max_stake_pct`, `max_daily_exposure_pct`, atau `max_edge` di `config.yaml`, lalu jalankan ulang dashboard atau n8n. Bila modalnya berubah, pilih juga **Reset akun** di tab Cek Skor; akun lama diarsipkan, tidak dihapus.
+**Mengganti modal atau batas taruhan** (sekarang modal Rp1.000.000, minimum Rp5.000 dan maksimum 10% modal per taruhan, 20% per hari): ubah `initial_bankroll`, `min_stake`, `max_stake_pct`, `max_daily_exposure_pct`, atau `max_edge` di `config.yaml`, lalu jalankan ulang dashboard atau n8n. Bila modalnya berubah, pilih juga **Reset akun** di tab Cek Skor; akun lama diarsipkan dan tetap bisa dilihat di tab Analytics.
 
 - Nilai sekarang juga batas keras di `src/edge_sim/common/config.py`: config bisa memperketatnya, tidak bisa melonggarkannya. Kecuali `max_edge` (sekarang 20%), yang bisa diubah bebas atau dimatikan dengan `null`.
 - Stop-loss harian 5% hanya menahan taruhan baru setelah kerugiannya tercatat, jadi satu hari buruk bisa menghabiskan sekitar 20% modal.
@@ -129,7 +129,7 @@ Alternatif tanpa memasang paket: `pip install -r requirements.txt`, lalu set `PY
 .\.venv\Scripts\python.exe -m edge_sim web --port 8080
 ```
 
-Dashboard memiliki tab **Ringkasan**, **Simulasi** (backtest), **Laga Mendatang** (muat data, berita, odds, taruhan virtual), **Juara UCL** (prediksi juara Liga Champions), **Cek Skor** (skor, closing odds, akun, ekspor CSV), dan **Risiko**. Kontrak API ada di [docs/web-api.md](docs/web-api.md), dokumentasi interaktif di `/docs`.
+Dashboard memiliki tab **Ringkasan** (bankroll, batas risiko, skor langsung), **Analytics** (riwayat dan kinerja), **Simulasi** (backtest), **Laga Mendatang** (muat data, berita, odds, taruhan virtual), **Juara UCL** (prediksi juara Liga Champions), **Cek Skor** (skor, closing odds, akun, ekspor CSV), dan **Risiko**. Kontrak API ada di [docs/web-api.md](docs/web-api.md), dokumentasi interaktif di `/docs`.
 
 Dashboard dibuat dengan React. Sumbernya di `frontend/`, dan hasil build sudah ikut di `src/edge_sim/web/static`, jadi Node.js tidak diperlukan untuk menjalankan aplikasi. Untuk membangun ulang (Node 20.19+ atau 22.12+):
 
@@ -139,6 +139,28 @@ npm ci
 npm run build    # menimpa src/edge_sim/web/static
 npm run dev      # pengembangan; /api diteruskan ke 127.0.0.1:8000
 ```
+
+Tanpa Node.js, build bisa lewat Docker (PowerShell, dari folder proyek):
+
+```powershell
+docker run --rm -v "${PWD}\frontend:/app/frontend" -v "${PWD}\src\edge_sim\web:/app/src/edge_sim/web" `
+  -v edgesim_frontend_modules:/app/frontend/node_modules -w /app/frontend `
+  node:22-alpine sh -c "npm ci && npx vite build"
+```
+
+Hasil build disalin ke dalam image Docker. Bila dashboard dijalankan lewat n8n, jalankan `jalankan_n8n.bat` sekali lagi setelah kodenya berubah.
+
+### Skor langsung dan hitung mundur
+
+Di tab Ringkasan dan Cek Skor, tiap taruhan yang menunggu hasil menampilkan hitung mundur ke kickoff. Setelah laganya mulai, di antara nama kedua tim muncul skornya, disertai menit laga (NBA: kuarter) dan hasil taruhan bila laga berakhir saat itu.
+
+- Halamannya memanggil `/api/live` sendiri tiap menit, hanya selama ada laga yang berjalan dan tab browsernya terlihat. Tidak lewat n8n, dan tidak memakai kredit The Odds API.
+- Sumbernya sama dengan riwayat laga: Fantasy Premier League untuk EPL (menit resmi), balldontlie untuk NBA (kuarter dan sisa waktu main), dan TheSportsDB untuk liga lain. TheSportsDB gratis hanya menyebut babaknya, jadi menitnya perkiraan dan ditandai ±.
+- Skornya bisa terlambat beberapa menit dan hanya untuk ditampilkan. Taruhan baru dinilai lewat "Cek skor sekarang" atau jadwal harian.
+
+### Analytics
+
+Riwayat seluruh taruhan virtual, termasuk akun yang sudah diarsipkan: grafik bankroll, hasil per hari, rincian menurut asal taruhan, liga, pilihan, dan besar odds, serta tabel yang bisa disaring dan diekspor ke CSV. Halaman ini juga menjelaskan cara membaca CLV dan ROI. Di bawah 200 taruhan selesai, halamannya mengingatkan bahwa sampelnya terlalu kecil untuk disimpulkan.
 
 ### Simulator risiko
 
@@ -333,7 +355,7 @@ Bila yang Anda butuhkan hanya Excel harian di satu PC, Task Scheduler sudah cuku
 3. Untuk menjalankan alur harian di luar jadwal (misalnya saat data liga masih kosong), buka workflow harian lalu klik **Execute workflow** dengan pemicu `Jalankan sekarang`.
 4. Lihat hasilnya di `http://localhost:8000`. Jangan pakai `buat_excel` bersamaan, karena taruhannya tercatat di ledger yang terpisah.
 
-Jadwal hanya berjalan saat PC menyala dan Docker Desktop terbuka. Bila pukul 09.00 terlewat, alurnya menyusul sekali, sekitar satu menit setelah n8n menyala ([kebijakan misfire](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.scheduletrigger) di node `Jadwal harian 09.00`), dan hanya memproses laga yang belum mulai. Agar Docker Desktop terbuka otomatis, centang Docker Desktop > Settings > General > "Start Docker Desktop when you sign in to your computer".
+Jadwal hanya berjalan saat PC menyala, tidak dalam mode tidur, dan Docker Desktop terbuka. Hitung mundur ke jadwal berikutnya ada di tab Ringkasan, yang juga memberi tahu bila n8n sedang mati. Untuk mengganti jamnya, ubah node `Jadwal harian 09.00` di n8n dan `app.daily_run` di `config.yaml`. Bila pukul 09.00 terlewat, alurnya menyusul sekali, sekitar satu menit setelah n8n menyala ([kebijakan misfire](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.scheduletrigger) di node `Jadwal harian 09.00`), dan hanya memproses laga yang belum mulai. Agar Docker Desktop terbuka otomatis, centang Docker Desktop > Settings > General > "Start Docker Desktop when you sign in to your computer".
 
 Memasang workflow tanpa skrip:
 
@@ -408,7 +430,7 @@ Daftarkan di klien MCP dengan `command` = path penuh `python.exe` di `.venv`, `a
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 346 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
+Di Linux: `.venv/bin/python -m pytest`. Per 2 Januari 2027, 377 test lulus di Windows. Bila `pytest` belum ada (penyiapan lewat `siapkan` tidak memasangnya), jalankan `pip install -e ".[dev]"` di `.venv`.
 
 ## Troubleshooting
 
@@ -441,6 +463,7 @@ Jangan anggap hal berikut sudah terbukti bekerja:
 - Manfaat validasi sentimen terhadap odds pasar; yang diuji baru terhadap peluang model.
 - LLM lewat Ollama dan API kompatibel OpenAI. Perplexity sudah diuji pada 2 Januari 2027 dengan 4 laga La Liga: 8 dari 8 tim mendapat sinyal, biaya LLM sekitar $0,0002 per tim.
 - Jadwal harian n8n pukul 09.00 WIB. Workflow manualnya sudah diuji di PC ini pada 2 Januari 2027: semua kontainer menyala, dan webhook mengembalikan Excel daftar taruhan virtual dalam 6-8 detik, sudah termasuk berita dari Perplexity. Baris berstatus `usulan` belum dicatat; jadwal harian mencatat laga yang mulai dalam 24 jam berikutnya. Seluruh langkah alur harian juga sudah dijalankan di n8n lewat `Jalankan sekarang` (14 detik, semua sukses), dan jadwal 30 menitannya sudah berjalan sendiri. Mekanisme menyusul diuji di n8n terpisah: dinyalakan 75 detik setelah jadwalnya lewat, alurnya jalan sendiri tepat satu kali. Yang belum disaksikan hanya pemicu pukul 09.00 itu sendiri.
+- Skor langsung NBA, perpanjangan waktu, dan laga yang dihentikan. EPL dan La Liga sudah diuji pada laga yang sedang berjalan, 2 Januari 2027.
 - Instalasi dan pemakaian di Linux (termasuk skrip `.sh`) secara manual.
 - Penjadwalan Task Scheduler/cron (perintah `daily` itu sendiri sudah diuji) dan klien MCP pihak ketiga.
 - Keuntungan model pada uang sungguhan. Tidak ada bukti edge.

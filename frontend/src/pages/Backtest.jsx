@@ -1,16 +1,13 @@
 import { useState } from 'react';
 import { CalibrationChart, LineChart, bankrollTip } from '../charts.jsx';
 import { MODEL, SEL, STATUS, api, count, dateOnly, dateTime, dec4, downloadCsv, formatTime, money, odd, pct, signedMoney, signedPct, tone } from '../lib.js';
-import { Empty, Notice, Table, TaskStatus, Tile, useTask } from '../ui.jsx';
+import { Empty, Notice, PagedTable, Table, TaskStatus, Tile, useTask } from '../ui.jsx';
 
-const PAGE_SIZE = 25;
 const REASONS = { edge: 'edge kurang', confidence: 'keyakinan rendah', stop_loss: 'stop-loss', exposure: 'batas eksposur', odds: 'odds tidak tersedia', stake: 'stake terlalu kecil' };
 const CSV = ['kickoff', 'league', 'home', 'away', 'selection', 'odds', 'closing_odds', 'clv', 'p_model', 'p_market', 'edge', 'stake', 'score', 'result', 'pnl', 'bankroll_after'];
 
 function Bets({ run }) {
-  const [page, setPage] = useState(0);
   const bets = run.bets || [];
-  const pages = Math.max(1, Math.ceil(bets.length / PAGE_SIZE));
   return (
     <div className="card">
       <div className="toolbar">
@@ -18,30 +15,23 @@ function Bets({ run }) {
         <button type="button" disabled={!bets.length} onClick={() => downloadCsv(`${run.run_id || 'simulasi'}.csv`, CSV, bets)}>Ekspor CSV</button>
       </div>
       {!bets.length ? <Empty>Tidak ada taruhan yang memenuhi aturan.</Empty> : (
-        <>
-          <Table caption="Daftar taruhan simulasi" rows={bets.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)} columns={[
-            { label: 'Kickoff', get: (b) => dateTime(b.kickoff) },
-            { label: 'Liga', get: (b) => b.league },
-            { label: 'Laga', get: (b) => `${b.home} vs ${b.away}` },
-            { label: 'Pilihan', get: (b) => SEL[b.selection] || b.selection },
-            { label: 'Odds', num: true, get: (b) => odd(b.odds) },
-            { label: 'Closing', num: true, get: (b) => odd(b.closing_odds) },
-            { label: 'CLV', num: true, get: (b) => signedPct(b.clv) },
-            { label: 'P model', num: true, get: (b) => pct(b.p_model) },
-            { label: 'P pasar', num: true, get: (b) => pct(b.p_market) },
-            { label: 'Edge', num: true, get: (b) => signedPct(b.edge) },
-            { label: 'Stake', num: true, get: (b) => money(b.stake) },
-            { label: 'Skor', get: (b) => b.score || '–' },
-            { label: 'Hasil', get: (b) => STATUS[b.result] || b.result },
-            { label: 'Laba/rugi', num: true, get: (b) => signedMoney(b.pnl), tone: (b) => tone(b.pnl) },
-            { label: 'Bankroll', num: true, get: (b) => money(b.bankroll_after) },
-          ]} />
-          <div className="pager">
-            <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>Sebelumnya</button>
-            <span aria-live="polite">Halaman {page + 1} dari {pages} ({count(bets.length)} taruhan)</span>
-            <button type="button" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>Berikutnya</button>
-          </div>
-        </>
+        <PagedTable caption="Daftar taruhan simulasi" unit="taruhan" rows={bets} columns={[
+          { label: 'Kickoff', get: (b) => dateTime(b.kickoff) },
+          { label: 'Liga', get: (b) => b.league },
+          { label: 'Laga', get: (b) => `${b.home} vs ${b.away}` },
+          { label: 'Pilihan', get: (b) => SEL[b.selection] || b.selection },
+          { label: 'Odds', num: true, get: (b) => odd(b.odds) },
+          { label: 'Closing', num: true, get: (b) => odd(b.closing_odds) },
+          { label: 'CLV', num: true, get: (b) => signedPct(b.clv) },
+          { label: 'P model', num: true, get: (b) => pct(b.p_model) },
+          { label: 'P pasar', num: true, get: (b) => pct(b.p_market) },
+          { label: 'Edge', num: true, get: (b) => signedPct(b.edge) },
+          { label: 'Stake', num: true, get: (b) => money(b.stake) },
+          { label: 'Skor', get: (b) => b.score || '–' },
+          { label: 'Hasil', get: (b) => STATUS[b.result] || b.result },
+          { label: 'Laba/rugi', num: true, get: (b) => signedMoney(b.pnl), tone: (b) => tone(b.pnl) },
+          { label: 'Bankroll', num: true, get: (b) => money(b.bankroll_after) },
+        ]} />
       )}
     </div>
   );

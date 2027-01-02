@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, setTimeZone } from './lib.js';
+import { useLive } from './live.jsx';
 import { ErrorBox, Loading } from './ui.jsx';
 import Summary from './pages/Summary.jsx';
+import Analytics from './pages/Analytics.jsx';
 import Backtest from './pages/Backtest.jsx';
 import Matches from './pages/Matches.jsx';
 import Scores from './pages/Scores.jsx';
@@ -10,6 +12,7 @@ import Risk from './pages/Risk.jsx';
 
 const TABS = [
   ['ringkasan', 'Ringkasan', Summary],
+  ['analytics', 'Analytics', Analytics],
   ['simulasi', 'Simulasi', Backtest],
   ['laga', 'Laga Mendatang', Matches],
   ['juara', 'Juara UCL', Champion],
@@ -19,6 +22,7 @@ const TABS = [
 
 const ICONS = {
   ringkasan: 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 13h7v7H4z',
+  analytics: 'M4 20h16M7 20v-6M12 20V5M17 20v-10',
   simulasi: 'M4 4v16h16M7 15l4-5 3 3 5-7',
   laga: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
   juara: 'M8 4h8v6a4 4 0 0 1-8 0zM8 6H5a3 4 0 0 0 3 5M16 6h3a3 4 0 0 1-3 5M12 14v5M8 20h8',
@@ -87,8 +91,10 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  const live = useLive(account && account.bets, tab === 'ringkasan' || tab === 'skor');
+
   const shared = {
-    status, setStatus, account, accountError, loadAccount, applyAccount, resetVersion,
+    status, setStatus, account, accountError, loadAccount, applyAccount, resetVersion, live,
     onReset: (data) => { applyAccount(data); setResetVersion((v) => v + 1); },
   };
 

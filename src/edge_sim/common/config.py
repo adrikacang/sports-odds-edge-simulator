@@ -22,6 +22,7 @@ class _Strict(BaseModel):
 class AppCfg(_Strict):
     mode: Literal["simulation"] = "simulation"
     timezone: str = "Asia/Jakarta"
+    daily_run: str = Field("09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # sama dengan jadwal di n8n
     initial_bankroll: float = Field(1_000_000, gt=0)
     currency: str = "IDR"
     data_dir: str = "data"

@@ -157,7 +157,7 @@ td.wrap { white-space: normal; min-width: 220px; }
 .placebar a { white-space: nowrap; }
 
 .score-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
-.score-row p { flex: 1 1 220px; margin: 0; overflow-wrap: anywhere; }
+.score-match { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
 .score-row label { width: 96px; }
 .score-row .full { flex-basis: 100%; }
 .score-row .full > div:empty { display: none; }
@@ -257,7 +257,7 @@ dialog { border: 0; border-radius: 28px; padding: 24px; box-shadow: var(--elev-2
 
 @media (max-width: 640px) {
   .appbar-inner { padding: 12px 8px 0; }
-  .appbar nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .appbar nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .appbar nav a { padding: 6px 2px 10px; font-size: 12px; }
 }
 @media (max-width: 480px) {
@@ -272,3 +272,13 @@ dialog { border: 0; border-radius: 28px; padding: 24px; box-shadow: var(--elev-2
   .hero { padding: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Skor langsung dan hitung mundur */
+.fixture { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.fixture-time { color: var(--muted); font-size: 13px; }
+.live-score { font-size: 17px; margin: 0 4px; white-space: nowrap; }
+.live-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--bad); color: var(--card); font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.live-badge.done { background: var(--tint); color: var(--on-tint); }
+.reading p { margin: 0 0 12px; }
+.toolbar + .table-wrap { margin-top: 12px; }
+.hero > div { flex: 1 1 320px; min-width: 0; }

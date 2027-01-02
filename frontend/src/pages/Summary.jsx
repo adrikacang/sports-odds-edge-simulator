@@ -1,7 +1,8 @@
-import { LineChart, bankrollTip } from '../charts.jsx';
+import { BankrollCurve } from '../charts.jsx';
 import { ScoreActions } from '../actions.jsx';
-import { count, dateOnly, dec1, dateTime, formatTime, isNum, money, odd, pct, pickName, signedMoney, signedPct, tone } from '../lib.js';
-import { Empty, ErrorBox, Loading, Table, Tile } from '../ui.jsx';
+import { Fixture, IfNow, LiveNote } from '../live.jsx';
+import { count, dec1, dateTime, formatTime, isNum, money, odd, pct, pickName, signedMoney, signedPct, tone } from '../lib.js';
+import { Countdown, Empty, ErrorBox, Loading, Table, Tile, useNow } from '../ui.jsx';
 
 function Meter({ label, used, limit, limitPct, note }) {
   const ratio = isNum(used) && limit > 0 ? used / limit : 0;
@@ -19,18 +20,21 @@ function Meter({ label, used, limit, limitPct, note }) {
   );
 }
 
-/* Kurva bankroll dari taruhan yang sudah selesai, diurutkan menurut kickoff. */
-function settledCurve(account) {
-  const settled = (account.bets || [])
-    .filter((b) => b.status !== 'pending' && isNum(b.pnl))
-    .sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff));
-  if (!settled.length) return [];
-  const start = Math.min(...settled.flatMap((b) => [Date.parse(b.decided_at), Date.parse(b.kickoff)]).filter(isNum));
-  let bankroll = account.initial_bankroll;
-  return [{ x: start, y: bankroll }, ...settled.map((b) => {
-    bankroll += b.pnl;
-    return { x: Date.parse(b.kickoff), y: bankroll };
-  })];
+const DAY = 24 * 60 * 60 * 1000;
+
+/* Hitung mundur ke jadwal harian n8n. Jamnya dari config.yaml; jadwalnya sendiri ada di n8n. */
+function NextRun({ automation }) {
+  const now = useNow();
+  let next = Date.parse(automation.next_run);
+  while (next <= now) next += DAY; // halaman dibiarkan terbuka semalaman
+  if (!automation.online) {
+    return <p className="muted"><strong>n8n tidak menyala</strong>, jadi jadwal pukul {automation.daily_run.replace(':', '.')} tidak akan jalan. Nyalakan dengan jalankan_n8n.bat.</p>;
+  }
+  return (
+    <p className="muted">
+      n8n mencari berita dan memuat daftar laga baru {formatTime(next, { weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} WIB, <strong><Countdown to={next} /></strong> lagi. Komputer harus menyala dan tidak tidur.
+    </p>
+  );
 }
 
 function DataStatus({ status }) {
@@ -66,14 +70,13 @@ function DataStatus({ status }) {
   );
 }
 
-export default function Summary({ status, account, accountError, loadAccount, applyAccount }) {
+export default function Summary({ status, account, accountError, loadAccount, applyAccount, live }) {
   const sum = (account && account.summary) || {};
   const today = (account && account.today) || {};
   const risk = status.risk || {};
   const base = today.start_bankroll || 0;
   const pending = ((account && account.bets) || []).filter((b) => b.status === 'pending')
     .sort((a, b) => Date.parse(a.kickoff) - Date.parse(b.kickoff));
-  const curve = account ? settledCurve(account) : [];
   const { model = {}, manual = {} } = sum.by_source || {};
   const vetoed = sum.vetoed || {};
 
@@ -83,6 +86,7 @@ export default function Summary({ status, account, accountError, loadAccount, ap
         <div>
           <h2>Ringkasan</h2>
           <p className="muted">Excel berisi taruhan yang sudah dicatat dan usulan 2 hari ke depan. Mengunduh tidak mencatat taruhan apa pun.</p>
+          <NextRun automation={status.automation} />
         </div>
         <a className="button primary large" href="/api/picks.xlsx?days=2" download>Unduh Excel daftar taruhan</a>
       </div>
@@ -103,10 +107,8 @@ export default function Summary({ status, account, accountError, loadAccount, ap
           <div className="chart-grid">
             <div className="card">
               <h3>Bankroll dari taruhan selesai</h3>
-              {curve.length ? (
-                <LineChart points={curve} baseline={account.initial_bankroll} label="Grafik bankroll akun simulasi"
-                  xFormat={(x) => formatTime(x, { day: '2-digit', month: 'short' })} tip={bankrollTip(dateOnly)} />
-              ) : <Empty>Belum ada taruhan yang selesai.</Empty>}
+              <BankrollCurve account={account} />
+              <p className="muted"><a href="#analytics">Riwayat lengkap di Analytics</a></p>
             </div>
             <div className="card">
               <h3>Batas risiko hari ini</h3>
@@ -126,7 +128,9 @@ export default function Summary({ status, account, accountError, loadAccount, ap
                   <li key={b.id}>
                     <div>
                       <strong>Pilih: {pickName(b)}</strong>{b.source === 'manual' && <small className="tag">manual</small>}
-                      <div className="muted">{b.home} vs {b.away} · {b.league} · {dateTime(b.kickoff)}</div>
+                      <Fixture bet={b} live={live.bets[b.id]} />
+                      <div className="muted">{b.league} · {dateTime(b.kickoff)}</div>
+                      <IfNow live={live.bets[b.id]} />
                     </div>
                     <div className="amount">
                       <strong>{money(b.stake)}</strong>
@@ -136,6 +140,7 @@ export default function Summary({ status, account, accountError, loadAccount, ap
                 ))}
               </ul>
             ) : <Empty>Tidak ada taruhan menunggu. Buat dari halaman <a href="#laga">Laga Mendatang</a>.</Empty>}
+            {pending.length > 0 && <LiveNote live={live} />}
             <ScoreActions applyAccount={applyAccount} loadAccount={loadAccount} />
           </div>
 
@@ -159,6 +164,7 @@ export default function Summary({ status, account, accountError, loadAccount, ap
                 { label: 'ROI', num: true, get: ([, s]) => signedPct(s.roi), tone: ([, s]) => tone(s.roi) },
                 { label: 'CLV', num: true, get: ([, s]) => signedPct(s.clv_mean), tone: ([, s]) => tone(s.clv_mean) },
               ]} />
+              <p className="muted"><a href="#analytics">Lihat riwayat taruhan, hasil per hari, dan penjelasan CLV di Analytics</a></p>
             </div>
           )}
         </>
